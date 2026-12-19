@@ -9,7 +9,7 @@ const store = {
 const SHORT = { E0: "Premier League", E1: "Championship", E2: "League One", E3: "League Two" };
 let D, fxById = {};
 const S = {
-  tab: store.get("tab", "best"), dec: store.get("dec", false), lg: "all", day: "all",
+  tab: store.get("tab", "best"), dec: store.get("decimal", true), lg: "all", day: "all",
   acca: store.get("acca", []), bb: store.get("bb", { fx: null, legs: [] }),
   bbPrice: "", pstat: "shots", stab: "teams", tstat: "corners", side: "for", sort: "shots", ppos: "all", pteam: "all",
   tip: { kind: "match", fx: "", bet: "H", player: "", pbet: "shots|1", price: "" },
@@ -312,7 +312,7 @@ function verdict(p, d, note) {
 }
 function tipResult() {
   const t = S.tip, d = readPrice(t.price);
-  const bad = t.price && !d ? `<p class="bad">Enter odds like 5/2, evens or 3.5.</p>` : "";
+  const bad = t.price && !d ? `<p class="bad">Enter odds like 3.5 or 5/2.</p>` : "";
   if (t.kind === "match") {
     const f = fxById[t.fx];
     if (!f) return "";
@@ -365,7 +365,7 @@ function check() {
     h += `<label for="tpl">Player</label><select id="tpl" data-chg="tip.player">${teams.map((x) => `<optgroup label="${esc(x)}">${ids.filter((p) => p.team === x).map((p) => opt(p.id, p.name, p.id === t.player)).join("")}</optgroup>`).join("")}</select>
       <div class="two"><div><label for="tbet">Bet</label><select id="tbet" data-chg="tip.pbet">${bets.map(([v, l]) => opt(v, l, v === t.pbet)).join("")}</select></div>`;
   }
-  return h + `<div><label for="tprice">Odds offered</label><input id="tprice" data-inp="tip.price" placeholder="5/2 or 3.5" autocomplete="off" value="${esc(t.price)}"></div></div><div id="tipout" style="margin-top:14px">${tipResult()}</div>`;
+  return h + `<div><label for="tprice">Odds offered</label><input id="tprice" data-inp="tip.price" placeholder="3.5" autocomplete="off" value="${esc(t.price)}"></div></div><div id="tipout" style="margin-top:14px">${tipResult()}</div>`;
 }
 
 /* ---------- slips ---------- */
@@ -392,14 +392,14 @@ function accaSheet() {
 }
 function bbVerdict() {
   const ls = bbLegs(), p = product(ls.map((l) => l.p)), d = readPrice(S.bbPrice);
-  return (S.bbPrice && !d ? `<p class="bad">Enter odds like 5/2, evens or 3.5.</p>` : "") +
+  return (S.bbPrice && !d ? `<p class="bad">Enter odds like 3.5 or 5/2.</p>` : "") +
     verdict(p, d, ls.length > 1 ? "This treats each leg as separate. Legs that go together, such as shots and corners for the same team, make the real chance a bit higher." : "");
 }
 function bbSheet() {
   const ls = bbLegs(), f = fxById[S.bb.fx];
   return `<div class="row sp"><h2 style="margin:10px 0">Your bet</h2><button class="ghost" data-act="close">Close</button></div><p class="muted">${f ? esc(game(f)) : ""}</p>
     ${ls.map((l) => `<div class="row sp card"><div><h3>${esc(l.label)}</h3><div class="muted">${pct(l.p)} chance</div></div><button class="ghost" data-act="leg" data-key="${esc(l.k)}">Remove</button></div>`).join("") || "<p>No legs yet.</p>"}
-    ${ls.length ? `<p>Worth taking at <b>${worth(product(ls.map((l) => l.p)))}</b> or bigger.</p><label for="bbprice">Sky Bet's price, if you want it checked</label><input id="bbprice" data-inp="bbPrice" placeholder="5/2 or 3.5" autocomplete="off" value="${esc(S.bbPrice)}"><div id="bbout">${bbVerdict()}</div>` : ""}`;
+    ${ls.length ? `<p>Worth taking at <b>${worth(product(ls.map((l) => l.p)))}</b> or bigger.</p><label for="bbprice">Sky Bet's price, if you want it checked</label><input id="bbprice" data-inp="bbPrice" placeholder="3.5" autocomplete="off" value="${esc(S.bbPrice)}"><div id="bbout">${bbVerdict()}</div>` : ""}`;
 }
 
 /* ---------- shell ---------- */
@@ -425,7 +425,7 @@ function footer() {
 }
 function openSheet(kind, html) { sheetKind = kind; $("#sheetbody").innerHTML = html; const s = $("#sheet"); if (!s.open) s.showModal(); s.scrollTop = 0; }
 const ACT = {
-  fmt() { S.dec = !S.dec; store.set("dec", S.dec); draw(); },
+  fmt() { S.dec = !S.dec; store.set("decimal", S.dec); draw(); },
   set(b) { S[b.dataset.k] = b.dataset.v; draw(); },
   kind(b) { S.tip.kind = b.dataset.v; draw(); },
   game(b) { openSheet("game", gameSheet(fxById[b.dataset.id])); },

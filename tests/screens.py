@@ -33,6 +33,8 @@ def main() -> int:
             if over > 0:
                 errors.append(f"{name} is {over}px wider than the phone")
 
+        if __import__("re").search(r"\b\d+/\d+\b|Evens", page.locator("main").inner_text()):
+            errors.append("odds are showing as fractions")
         print("best bets:", page.locator("main section").count(), "games,", page.locator("main .opt").count(), "options")
         wide("Best bets")
         if page.locator("[data-act=ready]").count():
