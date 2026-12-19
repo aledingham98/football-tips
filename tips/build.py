@@ -135,6 +135,12 @@ def reasons(sel: str, fx: dict, recent: dict, h2h: list[dict]) -> list[str]:
 
 
 RESULT = ("H", "D", "A", "HD", "DA")
+# Bets that cannot both land, so one game never suggests two of them.
+CLASH = {"H": "D A DA", "D": "H A", "A": "H D HD", "HD": "A", "DA": "H", "O": "U", "U": "O", "O1": "", "B": ""}
+
+
+def clashes(s: str, others) -> bool:
+    return any(s in CLASH[o].split() for o in others)
 
 
 def assess(fx: dict, rt: model.Ratings, recent: dict, h2h: list[dict]) -> None:
@@ -163,7 +169,8 @@ def best_options(fx: dict, recent: dict, h2h: list[dict]) -> list[dict]:
     if fx["tips"]:
         out.append({"kind": "tip", "s": fx["tips"][0]["s"], "why": fx["tips"][0]["why"]})
     pick = fx.get("pick")
-    if pick and p[pick["s"]] >= 0.5 and pick["s"] not in [x["s"] for x in out]:
+    if pick and p[pick["s"]] >= 0.5 and not clashes(pick["s"], [x["s"] for x in out]) \
+            and pick["s"] not in [x["s"] for x in out]:
         out.append({"kind": "likely", **pick})
     used = {x["s"] in RESULT for x in out}
     rest = [s for s in ("HD", "DA", "O1", "B", "U") if 0.58 <= p[s] <= 0.9 and p[s] > builder.USUAL[s] * 1.04
@@ -271,6 +278,8 @@ def run(now: dt.datetime, demo: bool = False) -> dict:
             ratio = (g[0] / avg_goals.get(f["h"], 1.4), g[1] / avg_goals.get(f["a"], 1.4))
             bb = builder.fixture(f["h"], f["a"], ref, rates, pr, table, ratio)
             legs = builder.all_legs(bb, f["h"], f["a"], f["p"], table, rates, pr, recent, checked)
+            shown = [x["s"] for x in f["best"]]
+            legs = [x for x in legs if not (x["key"].startswith("res|") and clashes(x["key"].split("|")[1], shown))]
             bb["legs"], bb["ready"] = builder.suggest(legs), builder.ready_made(legs)
             f["bb"] = bb
         refs = defaultdict(lambda: [0, 0])

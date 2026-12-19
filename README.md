@@ -26,6 +26,10 @@ in all four leagues. A tip is a bet those statistics rate as likelier than the a
 `tips/experiment.py` (the **test-the-stats** workflow) compares versions of the statistics: settings are chosen
 on older seasons and scored on newer ones. The app shows how its tips would have done, good or bad.
 
+On 19 December 2026 the chosen version picked 266 tips from 2,883 newer matches and returned +0.1%, give or
+take 10%. In other words it roughly broke even, with too few tips to say more. Adding shots made the ratings
+more accurate, but average market prices were still more accurate than the ratings overall.
+
 `tips/builder.py` handles corners, cards and players, and puts together the ready-made bet builders. Types of
 bet that fail its test against the league average are not suggested.
 

@@ -14,11 +14,12 @@ import math
 
 import numpy as np
 
-HALF_LIFE = 240.0   # days for a match to lose half its weight
+# These settings were chosen by tips/experiment.py on 2023-25 and then scored on 2025-26 onwards.
+HALF_LIFE = 300.0   # days for a match to lose half its weight
 WINDOW = 365 * 3
-RIDGE = 16.0        # strength of the pull towards the division average
-SHOT_MIX = 0.5      # 0 = rate teams on goals alone, 1 = on shots alone
-EDGE, MAX_ODDS, MAX_GAP = 0.05, 4.0, 0.15
+RIDGE = 10.0        # strength of the pull towards the division average
+SHOT_MIX = 0.4      # 0 = rate teams on goals alone, 1 = on shots alone
+EDGE, MAX_ODDS, MAX_GAP = 0.08, 4.5, 0.06
 GRID = 11
 _FACT = np.array([math.factorial(i) for i in range(GRID)], float)
 _I, _J = np.indices((GRID, GRID))

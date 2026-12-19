@@ -216,3 +216,12 @@ def test_a_few_clean_games_do_not_make_a_player_unbookable():
     pr = builder.PlayerRates(table)
     usual = pr.norm["FB", "yel"]
     assert 0.6 * usual < pr.per90(table["clean"], "yel") < usual
+
+
+@pytest.mark.parametrize("tip, pick", [("D", "H"), ("A", "H"), ("U", "O"), ("H", "H"), ("O", "H")])
+def test_one_game_never_suggests_opposite_bets(tip, pick):
+    p = {"H": 0.56, "D": 0.24, "A": 0.2, "O": 0.55, "U": 0.45, "O1": 0.8, "O3": 0.3, "B": 0.6, "HD": 0.8, "DA": 0.44}
+    fx = {"h": "A", "a": "B", "p": p, "tips": [{"s": tip, "why": []}], "pick": {"s": pick, "why": []}}
+    got = [x["s"] for x in build.best_options(fx, {}, [])]
+    assert got[0] == tip and len(set(got)) == len(got)
+    assert not any(build.clashes(s, got) for s in got)

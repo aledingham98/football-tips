@@ -137,7 +137,7 @@ function trackRecord() {
   const r = Math.round(t.roi * 1000) / 10;
   const shaky = Math.abs(t.roi) < 2 * t.se;
   return `<p class="small muted">How tips like these did on ${D.test.matches.toLocaleString("en-GB")} past games: ${t.n.toLocaleString("en-GB")} tips, ${pct(t.won / t.n)} won. Backing them all at the average price would have
-    <b class="${r < 0 ? "bad" : "good"}">${r < 0 ? "lost" : "made"} ${Math.abs(r)}p for every £1 staked</b>.${shaky ? " That is within the range of luck." : ""}</p>`;
+    ${Math.abs(r) < 1 ? "<b>roughly broken even</b>" : `<b class="${r < 0 ? "bad" : "good"}">${r < 0 ? "lost" : "made"} ${Math.abs(r)}p for every £1 staked</b>`}.${shaky ? ` That is too few tips to be sure: luck alone could move it by ${Math.round(t.se * 200)}p either way.` : ""}</p>`;
 }
 function accas() {
   const [chips, fs] = chosen();
