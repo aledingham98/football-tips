@@ -254,3 +254,11 @@ def test_one_game_never_suggests_opposite_bets(tip, pick):
     got = [x["s"] for x in build.best_options(fx, {}, [])]
     assert got[0] == tip and len(set(got)) == len(got)
     assert not any(build.clashes(s, got) for s in got)
+
+
+def test_player_totals_must_add_up_to_their_teams():
+    side = {"shots": 10, "sot": 4, "fouls": 10}
+    ms = [{"season": 2025, "home": side, "away": side}] * 60
+    fine = {"a": {"shots": 1200, "sot": 480, "fouls": 1190}}
+    assert pl.mismatches(fine, ms, 2025) == []
+    assert "shots" in pl.mismatches({"a": {**fine["a"], "shots": 850}}, ms, 2025)[0]

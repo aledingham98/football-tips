@@ -33,6 +33,7 @@ def main() -> int:
             if over > 0:
                 errors.append(f"{name} is {over}px wider than the phone")
 
+        page.click("nav [data-tab=best]")
         if __import__("re").search(r"\b\d+/\d+\b|Evens", page.locator("main").inner_text()):
             errors.append("odds are showing as fractions")
         print("best bets:", page.locator("main section").count(), "games,", page.locator("main .opt").count(), "options")
@@ -54,14 +55,21 @@ def main() -> int:
             page.locator(".game .teams").first.click()
             page.locator("dialog[open] [data-act=close]").click()
         page.click("nav [data-tab=build]")
-        print("build a bet:", page.locator("#bbfx option").count(), "matches,", page.locator("main .pc").count(), "options")
-        wide("Build a bet")
-        if page.locator("main .pc").count():
-            page.locator("main .pc").first.click()
+        if page.locator("#bbfx").count():
+            games = page.locator("#bbfx option").count()
+            for head in ("all", "shots", "sot", "fouls", "yel", "goals", "corners"):
+                page.click(f"[data-k=head][data-v={head}]")
+                print(f"build a bet, {head}:", games, "games,", page.locator(".hm tr").count(), "rows,", page.locator(".hot").count(), "squares")
+                wide(f"Build a bet, {head}")
+                cut = page.evaluate("[...document.querySelectorAll('.hot,.hm th,.heads button')].filter(e => e.scrollWidth > e.clientWidth + 1).length")
+                if cut or not page.locator(".hot").count():
+                    errors.append(f"Build a bet, {head}: {cut} labels cut off, {page.locator('.hot').count()} squares")
+            page.locator(".hot").nth(1).click()
+            if page.locator(".hot[aria-pressed=true]").count() != 1:
+                errors.append("tapping a square did not select it")
             page.locator("#slip").click()
-            page.fill("#bbprice", "5/2")
-            if not page.locator("#bbout .verdict").count():
-                errors.append("bet builder gave no verdict")
+            if "chance" not in page.locator("dialog[open] .big").inner_text():
+                errors.append("bet builder gave no overall chance")
             page.locator("dialog[open] [data-act=close]").click()
         page.click("nav [data-tab=stats]")
         for tab in ("teams", "pos", "players", "refs", "record"):

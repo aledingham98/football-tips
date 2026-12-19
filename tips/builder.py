@@ -15,7 +15,7 @@ PRIOR = 30          # matches' worth of "average team" mixed into each team rate
 PLAYER_LAST = 1.0   # the same for players
 # Full matches of "average for the position" mixed into each player's rate. Rarer events need
 # more. Tested two ways: predicting 2026/27 from 2025/26, and match by match for bookings and goals.
-PLAYER_PRIOR = {"shots": 15, "sot": 25, "fouls": 15, "goals": 25, "yel": 25}
+PLAYER_PRIOR = {"shots": 10, "sot": 25, "fouls": 15, "goals": 25, "yel": 25}
 TEAM_STATS = ("corners", "cards", "shots", "sot", "fouls")
 
 
@@ -121,6 +121,49 @@ def check(ms: list[dict], skip: int = 150) -> dict:
         out[f"{s}|{who}"] = {"line": k, "n": len(rows), "gain": round(1 - ours / average, 4),
                              "said": round(sum(p for p, *_ in rows) / len(rows), 3),
                              "did": round(sum(hit for *_, hit in rows) / len(rows), 3)}
+    return out
+
+
+BANDS = (0, .05, .1, .15, .2, .3, 1)
+
+
+def check_players(ms: list[dict], skip: int = 150) -> dict:
+    """What we would have said about each starter being booked or scoring, against what happened.
+
+    Only earlier matches are used. Shots and fouls are not in the match data, so they cannot be
+    checked this way until enough games have been recorded.
+    """
+    out: dict = {}
+    for k, key in (("yel", "carded"), ("goals", "scored")):
+        hits, starts = defaultdict(float), defaultdict(float)
+        bands = [[0, 0.0, 0] for _ in BANDS[1:]]
+        rates = None
+        for i, m in enumerate(ms):
+            if i >= skip and k == "yel" and (rates is None or i % 10 == 0):
+                rates = Rates(ms[:i], m["season"])
+            for side, v in enumerate(("home", "away")):
+                if i < skip:
+                    continue
+                tilt = 1.0
+                if rates:
+                    usual = (rates.mean["home", "cards"] + rates.mean["away", "cards"]) / 2
+                    usual *= rates.ratio("for", m["ha"[side]], "cards")
+                    tilt = rates.expect(m["h"], m["a"], "cards", m["ref"])[side] / max(usual, 0.1)
+                for pid, pos in m[v]["pos"].items():
+                    if pos == "GK" or not starts[pos]:
+                        continue
+                    norm, prior = hits[pos] / starts[pos], PLAYER_PRIOR[k]
+                    p = min(0.95, (hits[pid] + prior * norm) / (starts[pid] + prior) * tilt)
+                    b = bands[max(n for n, low in enumerate(BANDS[:-1]) if p >= low)]
+                    b[0] += 1
+                    b[1] += p
+                    b[2] += pid in m[v][key]
+            for v in ("home", "away"):
+                for pid, pos in m[v]["pos"].items():
+                    for who in (pid, pos):
+                        hits[who] += pid in m[v][key]
+                        starts[who] += 1
+        out[k] = [{"n": n, "said": round(s / n, 4), "did": round(d / n, 4)} for n, s, d in bands if n >= 50]
     return out
 
 

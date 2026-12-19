@@ -133,6 +133,7 @@ _STAT = {"apps": "appearances", "starts": "starts", "mins": "timePlayed", "shots
          "sot": "shotsOnTargetIncGoals", "goals": "goals", "assists": "goalAssists",
          "fouls": "totalFoulsConceded", "fouled": "totalFoulsWon", "yel": "yellowCards",
          "red": "totalRedCards", "tackles": "totalTackles"}
+_BLOCKED = "blockedShots"  # the feed leaves these out of a player's totalShots, but not a team's
 
 
 def players(season: int) -> dict[str, dict]:
@@ -144,6 +145,18 @@ def players(season: int) -> dict[str, dict]:
         out[m["id"]] = {"id": m["id"], "name": m["name"], "team": club(m["currentTeam"]["name"]),
                         "role": m.get("position", ""),
                         **{k: s.get(v, 0) or 0 for k, v in _STAT.items()}}
+        out[m["id"]]["shots"] += s.get(_BLOCKED, 0) or 0
+    return out
+
+
+def mismatches(totals: dict[str, dict], ms: list[dict], season: int) -> list[str]:
+    """Stats where the players' totals do not add up to their teams', so cannot be trusted."""
+    games = [m[v] for m in ms if m["season"] == season for v in ("home", "away")]
+    out = []
+    for k in ("shots", "sot", "fouls"):
+        players, teams = sum(p[k] for p in totals.values()), sum(g[k] for g in games)
+        if len(games) >= 100 and abs(players - teams) > 0.05 * teams:
+            out.append(f"Player {k} add up to {players:.0f}, but team {k} to {teams:.0f}")
     return out
 
 

@@ -44,6 +44,17 @@ def test_first_run_only_sets_the_starting_point_and_reruns_add_nothing(tmp_path)
     assert len(step(ms[:6], tmp_path)) == 28
 
 
+def test_totals_counted_the_old_way_are_not_compared_with_new_ones(tmp_path):
+    ms = season()
+    step(ms[:5], tmp_path)
+    kept = step(ms[:6], tmp_path)
+    f = tmp_path / "players/2026-totals.json"
+    old = json.loads(f.read_text()) | {"_v": 1}
+    f.write_text(json.dumps(old))
+    assert step(ms[:7], tmp_path) == kept          # nothing invented from the change
+    assert len(step(ms[:8], tmp_path)) > len(kept)  # and back to normal next time
+
+
 def test_totals_moving_mid_match_are_left_alone(tmp_path):
     ms = season()
     step(ms[:5], tmp_path)

@@ -194,6 +194,7 @@ def run(now: dt.datetime, demo: bool = False) -> dict:
         ms, p = pl.matches(sched + pl.schedule(season - 1))
         problems += p
         players_now, players_last = pl.players(season), pl.players(season - 1)
+        problems += pl.mismatches(players_last, ms, season - 1)
     except (FetchError, KeyError) as e:
         problems.append(f"Premier League stats: {e}")
     try:
@@ -292,7 +293,7 @@ def run(now: dt.datetime, demo: bool = False) -> dict:
             "posNames": pl.POSITIONS, "players": table,
             "refs": {r: {"n": n, "avg": round(k / n, 2)} for r, (n, k) in refs.items() if r},
             "mean": {s: round(rates.mean["home", s] + rates.mean["away", s], 2) for s in builder.TEAM_STATS},
-            "check": checked, "latest": ms[-1]["ko"],
+            "check": checked, "playerCheck": builder.check_players(ms), "latest": ms[-1]["ko"],
         }
 
     for f in fixtures:

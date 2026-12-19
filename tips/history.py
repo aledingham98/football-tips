@@ -35,6 +35,9 @@ def _write(path: Path, data) -> None:
 
 # ---------- players ----------
 
+RULES = 2  # raise this if a stat in COUNTS starts being counted differently
+
+
 def record_players(totals: dict[str, dict], ms: list[dict], season: int, playing: set[str],
                    root: Path = ROOT) -> list[dict]:
     """Turn movements in season totals into one row per player per game.
@@ -44,6 +47,8 @@ def record_players(totals: dict[str, dict], ms: list[dict], season: int, playing
     """
     base_path, games_path = root / f"players/{season}-totals.json", root / f"players/{season}-games.jsonl"
     base = json.loads(base_path.read_text()) if base_path.exists() else {}
+    if base.pop("_v", 1) != RULES:
+        base = {}  # totals were counted differently then, so start again from today's
     first = not base
     games = _read_lines(games_path)
     latest = {g["p"]: g for g in games}
@@ -78,7 +83,7 @@ def record_players(totals: dict[str, dict], ms: list[dict], season: int, playing
             for k in COUNTS:
                 latest[pid][k] = max(0, latest[pid][k] + round(t[k] - b[k]))
         base[pid] = _snap(t, all_games)
-    _write(base_path, base)
+    _write(base_path, {"_v": RULES, **base})
     _write_lines(games_path, games)
     return games
 

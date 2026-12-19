@@ -7,7 +7,7 @@ data, works out the chances and publishes the page to GitHub Pages. It never pla
 |---|---|
 | **Best bets** | The best options for every game, led by tips our stats rate higher than the average price does |
 | **Accas** | Ready-made accas, or build one from any game, with form and past meetings |
-| **Builders** | Premier League corners, cards, shots, fouls and scorers, with ready-made bet builders for each match |
+| **Build a bet** | Pick a Premier League game, then a heading (shots, on target, fouls, cards, goals, corners) for a heatmap of how likely each player or team is to do it |
 | **Stats** | Corners and cards by team, bookings by position, players per 90 minutes, referees |
 | **Check** | How often a tip has landed lately, and what price would be fair |
 
