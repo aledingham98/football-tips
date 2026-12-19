@@ -139,17 +139,6 @@ def record_odds(events: list[dict], refreshed: list[str], now: dt.datetime, root
     return seen
 
 
-def movement(past: list[dict], now: dt.datetime) -> dict[str, dict]:
-    """First price we saw for this match in the last fortnight, for each selection."""
-    past = [r for r in past if dt.datetime.fromisoformat(r["at"]) > now - dt.timedelta(days=14)]
-    out = {}
-    for s in SELS:
-        ps = [(r["at"], float(r[f"avg{s}"])) for r in past if r[f"avg{s}"]]
-        if len(ps) >= 2:
-            out[s] = {"from": ps[0][1], "at": ps[0][0]}
-    return out
-
-
 # ---------- predictions ----------
 
 _PLAYER_LEGS = (("shots", 1), ("shots", 2), ("sot", 1), ("fouls", 1), ("fouled", 1), ("fouled", 2), ("goals", 1), ("yel", 1))
@@ -178,11 +167,7 @@ def record_predictions(fixtures: list[dict], rows: list[dict], ms: list[dict], g
                 "id": f["id"], "lg": f["lg"], "ko": f["ko"], "h": f["h"], "a": f["a"],
                 "at": now.isoformat(timespec="seconds"), "p": f["p"], "mk": f["mk"],
                 "price": {s: o["avg"] for s, o in f["odds"].items()},
-                "tips": [x["s"] for x in f["tips"]], "legs": _legs(f),
-                "top": {x["key"]: x["p"] for x in (f.get("bb") or {}).get("legs", [])},
-                "best": [x["s"] for x in f.get("best", [])],
-                "ready": [{"name": x["name"], "p": x["p"], "legs": [y["key"] for y in x["legs"]]}
-                          for x in (f.get("bb") or {}).get("ready", [])],
+                "legs": _legs(f), "picks": {x["key"]: x["p"] for x in (f.get("bb") or {}).get("picks", [])},
             }
     result = {(r["h"], r["a"]): r for r in rows if r["season"] == season}
     detail = {(m["h"], m["a"]): m for m in ms if m["season"] == season}
@@ -231,11 +216,8 @@ def _mark(q: dict, r: dict, m: dict | None, players: dict[str, dict]) -> dict:
     def marked(legs: dict) -> list:
         return [[k, p, int(x)] for k, p in legs.items() if (x := hit(k)) is not None]
 
-    # A builder with a player who did not start would be voided or changed, so it is not counted.
-    ready = [{"name": x["name"], "p": x["p"], "won": int(all(hits))} for x in q["ready"]
-             if None not in (hits := [hit(k) for k in x["legs"]])]
-    return {**{k: q[k] for k in ("id", "lg", "ko", "at", "p", "mk", "price", "tips", "best")}, "score": [h, a],
-            "won": [s for s, x in res.items() if x], "legs": marked(q["legs"]), "top": marked(q["top"]), "ready": ready}
+    return {**{k: q[k] for k in ("id", "lg", "ko", "at", "p", "mk", "price")}, "score": [h, a],
+            "won": [s for s, x in res.items() if x], "legs": marked(q["legs"]), "picks": marked(q.get("picks", {}))}
 
 
 GROUPS = {"result": "Match result", "goals": "Goals and both to score", "corners": "Corners", "cards": "Cards",
@@ -247,7 +229,7 @@ GROUPS = {"result": "Match result", "goals": "Goals and both to score", "corners
 def summary(done: list[dict], waiting: int) -> dict:
     """What we said against what happened, by type of bet."""
     logs: dict[str, list] = defaultdict(list)
-    tips, top, best, ready = [], [], [], []
+    picks = []
     for q in done:
         won = set(q["won"])
         logs["result"] += [(q["p"][s], s in won) for s in "HDA"]
@@ -255,10 +237,7 @@ def summary(done: list[dict], waiting: int) -> dict:
         for k, p, x in q["legs"]:
             kind = k.split("|")[0]
             logs["goal" if kind == "goals" else kind].append((p, x))
-        top += [(p, x) for _, p, x in q["top"]]
-        best += [(q["p"][s], s in won) for s in q["best"]]
-        ready += [(x["p"], x["won"]) for x in q["ready"]]
-        tips += [q["price"][s] - 1 if s in won else -1 for s in q["tips"] if s in q["price"]]
+        picks += [(p, x) for _, p, x in q.get("picks", [])]
 
     def line(xs: list) -> dict:
         return {"n": len(xs), "said": round(sum(p for p, _ in xs) / len(xs), 4),
@@ -271,6 +250,4 @@ def summary(done: list[dict], waiting: int) -> dict:
     return {"games": len(done), "waiting": waiting, "since": min((q["ko"][:10] for q in done), default=None),
             "groups": [{"name": name, **line(logs[k])} for k, name in GROUPS.items() if logs[k]],
             "bands": [{"from": b * 20, "to": b * 20 + 20, **line(xs)} for b, xs in sorted(bands.items())],
-            "top": line(top) if top else None, "best": line(best) if best else None,
-            "ready": line(ready) if ready else None,
-            "tips": {"n": len(tips), "won": sum(x > 0 for x in tips), "profit": round(sum(tips), 2)} if tips else None}
+            "picks": line(picks) if picks else None}

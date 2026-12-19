@@ -12,7 +12,6 @@ from tips import builder, history, model, odds, pl, results, together
 from tips.http import FetchError
 
 OUT = Path("site/data.json")
-BACKTEST = Path("cache/backtest.json")
 DAYS_AHEAD = 10
 
 
@@ -39,14 +38,9 @@ def recent_games(rows: list[dict], teams: set[str], keep: int = 20) -> dict[str,
     """Each team's latest league games, newest last."""
     out: dict[str, list] = defaultdict(list)
     for r in rows:
-        c = None if r["hc"] is None or r["ac"] is None else int(r["hc"] + r["ac"])
-        k = None if r["hk"] is None or r["ak"] is None else int(r["hk"] + r["ak"])
-        for t, o, v, f, a, cf, kf in ((r["h"], r["a"], "H", r["hg"], r["ag"], r["hc"], r["hk"]),
-                                      (r["a"], r["h"], "A", r["ag"], r["hg"], r["ac"], r["ak"])):
+        for t, o, v, f, a in ((r["h"], r["a"], "H", r["hg"], r["ag"]), (r["a"], r["h"], "A", r["ag"], r["hg"])):
             if t in teams:
-                out[t].append({"d": r["ko"].date().isoformat(), "o": o, "v": v, "f": f, "a": a,
-                               "c": c, "k": k, "cf": None if c is None else int(cf),
-                               "kf": None if k is None else int(kf)})
+                out[t].append({"d": r["ko"].date().isoformat(), "o": o, "v": v, "f": f, "a": a})
     return {t: g[-keep:] for t, g in out.items()}
 
 
@@ -93,58 +87,8 @@ def merge_fixtures(now: dt.datetime, sched: list[dict], csv_rows: list[dict],
     return sorted(out.values(), key=lambda x: (x["ko"], x["lg"], x["h"]))
 
 
-def _form(games: list[dict], n: int = 6) -> list[dict]:
-    return games[-n:]
-
-
-def _won(g: dict) -> str:
-    return "W" if g["f"] > g["a"] else "L" if g["f"] < g["a"] else "D"
-
-
-_GOALS = {"O": (lambda f, a: f + a > 2, "had 3 or more goals"), "U": (lambda f, a: f + a < 3, "had 2 or fewer goals"),
-          "O1": (lambda f, a: f + a > 1, "had 2 or more goals"), "B": (lambda f, a: f > 0 and a > 0, "saw both teams score")}
-
-
-def reasons(sel: str, fx: dict, recent: dict, h2h: list[dict]) -> list[str]:
-    """Plain facts from the results that bear on one selection."""
-    h, a = fx["h"], fx["a"]
-    out = []
-    if sel in _GOALS:
-        test, words = _GOALS[sel]
-        for t in (h, a):
-            gs = recent.get(t, [])[-10:]
-            if len(gs) >= 5:
-                out.append(f"{sum(test(g['f'], g['a']) for g in gs)} of {t}'s last {len(gs)} {words}")
-        if len(h2h) >= 3:
-            out.append(f"{sum(test(m['hg'], m['ag']) for m in h2h)} of the last {len(h2h)} meetings {words}")
-        return out
-    lands = {"H": "W", "A": "L", "D": "D", "HD": "WD", "DA": "LD"}[sel]  # seen from the home side
-    flip = {"W": "L", "L": "W", "D": "D"}
-    words = {"W": "won", "L": "lost", "D": "drawn", "WD": "avoided defeat in", "LD": "failed to win"}
-    for t, v, good in ((h, "H", lands), (a, "A", "".join(flip[x] for x in lands))):
-        gs = [g for g in recent.get(t, []) if g["v"] == v][-8:]
-        if len(gs) >= 4:
-            out.append(f"{t} have {words[good]} {sum(_won(g) in good for g in gs)} of their last {len(gs)} "
-                       f"{'at home' if v == 'H' else 'away'}")
-    if len(h2h) >= 3 and sel != "D":
-        back = h if "H" in sel else a
-        n = sum((m["hg"] > m["ag"]) == (m["h"] == back) for m in h2h if m["hg"] != m["ag"])
-        drew = sum(m["hg"] == m["ag"] for m in h2h)
-        out.append(f"{back} won {n} of the last {len(h2h)} meetings" + (f" and drew {drew}" if len(sel) == 2 else ""))
-    return out
-
-
-RESULT = ("H", "D", "A", "HD", "DA")
-# Bets that cannot both land, so one game never suggests two of them.
-CLASH = {"H": "D A DA", "D": "H A", "A": "H D HD", "HD": "A", "DA": "H", "O": "U", "U": "O", "O1": "", "B": ""}
-
-
-def clashes(s: str, others) -> bool:
-    return any(s in CLASH[o].split() for o in others)
-
-
-def assess(fx: dict, rt: model.Ratings, recent: dict, h2h: list[dict]) -> None:
-    """Our chances for a match, the market's, and the bets worth suggesting."""
+def assess(fx: dict, rt: model.Ratings) -> None:
+    """Our chances for a match, and the market's, which are kept in the record but not shown."""
     avg = {s: o["avg"] for s, o in fx["odds"].items()}
     ours, mk = rt.predict(fx["h"], fx["a"], fx["rest"]), model.market_view(avg, rt, fx["h"], fx["a"])
     for x in (ours, mk):
@@ -153,34 +97,6 @@ def assess(fx: dict, rt: model.Ratings, recent: dict, h2h: list[dict]) -> None:
     fx["p"] = {s: round(v, 4) for s, v in ours.items()}
     fx["mk"] = {s: round(v, 4) for s, v in mk.items()}
     fx["goals"] = [round(g, 2) for g in rt.goals(fx["h"], fx["a"], fx["rest"])]
-    fx["tips"] = sorted(
-        ({"s": s, "edge": round(ours[s] * avg[s] - 1, 4), "why": reasons(s, fx, recent, h2h)}
-         for s in avg if s in mk and model.is_tip(ours[s], mk[s], avg[s])), key=lambda x: -x["edge"])
-    picks = [s for s in "HAOU" if s in avg]
-    if picks:
-        s = max(picks, key=lambda s: ours[s])
-        fx["pick"] = {"s": s, "why": reasons(s, fx, recent, h2h)}
-    fx["best"] = best_options(fx, recent, h2h)
-
-
-def best_options(fx: dict, recent: dict, h2h: list[dict]) -> list[dict]:
-    """Up to three match bets: where our stats beat the price, the likeliest, and a safer one."""
-    p, out = fx["p"], []
-    if fx["tips"]:
-        out.append({"kind": "tip", "s": fx["tips"][0]["s"], "why": fx["tips"][0]["why"]})
-    pick = fx.get("pick")
-    if pick and p[pick["s"]] >= 0.5 and not clashes(pick["s"], [x["s"] for x in out]) \
-            and pick["s"] not in [x["s"] for x in out]:
-        out.append({"kind": "likely", **pick})
-    used = {x["s"] in RESULT for x in out}
-    rest = [s for s in ("HD", "DA", "O1", "B", "U") if 0.58 <= p[s] <= 0.9 and p[s] > builder.USUAL[s] * 1.04
-            and (s in RESULT) not in used]
-    if not out and not rest:
-        rest = [max(("HD", "DA", "O1"), key=lambda s: p[s] / builder.USUAL[s])]
-    if rest:
-        s = max(rest, key=lambda s: p[s] / builder.USUAL[s] * p[s])
-        out.append({"kind": "safer", "s": s, "why": reasons(s, fx, recent, h2h)})
-    return out
 
 
 def run(now: dt.datetime, demo: bool = False) -> dict:
@@ -228,7 +144,7 @@ def run(now: dt.datetime, demo: bool = False) -> dict:
         playing = {t for m in sched if m["period"] not in ("PreMatch", "FullTime") and m["ko"] < now
                    for t in (m["h"], m["a"])}
         games = history.record_players(players_now, ms, season, playing, root) if ms and players_now else []
-    prices = history.record_odds(live, info["refreshed"], now, root)
+    history.record_odds(live, info["refreshed"], now, root)
     tiers = {t: f["lg"] for f in fixtures for t in (f["h"], f["a"])}
     model.mark_rest([*rows, *fixtures])
     rt = model.Ratings(rows, now, tiers)
@@ -243,20 +159,9 @@ def run(now: dt.datetime, demo: bool = False) -> dict:
     for r in rows:
         meetings[frozenset((r["h"], r["a"]))].append(
             {"d": r["ko"].date().isoformat(), "h": r["h"], "a": r["a"], "hg": r["hg"], "ag": r["ag"]})
-    if BACKTEST.exists() and not demo:
-        bt = json.loads(BACKTEST.read_text())
-    else:
-        bt = {}
-    stale = bt.get("v") != model.VERSION or bt["run"] < (today - dt.timedelta(days=6)).isoformat()
-    if stale and any(r["avg"]["H"] for r in rows):
-        bt = model.backtest(rows, now, seasons=1 if demo else 2)
-        if not demo:
-            BACKTEST.write_text(json.dumps(bt))
-
     for f in fixtures:
-        h2h = meetings[frozenset((f["h"], f["a"]))][-6:]
-        f["h2h"] = h2h
-        assess(f, rt, recent, h2h)
+        f["h2h"] = meetings[frozenset((f["h"], f["a"]))][-6:]
+        assess(f, rt)
 
     plx: dict = {}
     if ms:
@@ -279,11 +184,8 @@ def run(now: dt.datetime, demo: bool = False) -> dict:
                 ref = ""
             g = f["goals"]
             ratio = (g[0] / avg_goals.get(f["h"], 1.4), g[1] / avg_goals.get(f["a"], 1.4))
-            bb, played = builder.fixture(f["h"], f["a"], ref, rates, pr, table, ratio, tuple(g), link)
-            legs = builder.all_legs(bb, f["h"], f["a"], f["p"], table, rates, pr, checked)
-            shown = [x["s"] for x in f["best"]]
-            legs = [x for x in legs if not (x["key"].startswith("res|") and clashes(x["key"].split("|")[1], shown))]
-            bb["legs"], bb["ready"] = builder.suggest(legs), builder.ready_made(legs, played, bb["players"])
+            bb, _ = builder.fixture(f["h"], f["a"], ref, rates, pr, table, ratio, tuple(g), link)
+            bb["picks"] = builder.stand_outs(builder.all_legs(bb, f["h"], f["a"], table, rates, pr, checked))
             f["bb"] = bb
         refs = defaultdict(lambda: [0, 0])
         for m in ms:
@@ -300,17 +202,23 @@ def run(now: dt.datetime, demo: bool = False) -> dict:
     for f in fixtures:
         f["id"] = f"{f['lg']}-{f['h']}-{f['a']}"
         f["ko"] = f["ko"].isoformat()
-        f["moves"] = history.movement(prices.get(f["id"], []), now)
     record = history.record_predictions(fixtures, rows, ms, games, season, now, root)
     return {
         "built": now.isoformat(timespec="seconds"), "demo": demo, "season": season,
-        "leagues": results.LEAGUES, "problems": problems,
-        "odds": info, "resultsTo": {lg: max((r["ko"].date().isoformat() for r in rows if r["lg"] == lg), default=None)
+        "problems": problems, "odds": info, "resultsTo": {lg: max((r["ko"].date().isoformat() for r in rows if r["lg"] == lg), default=None)
                                     for lg in results.LEAGUES},
-        "test": bt, "record": record, "gamesLogged": len(games), "fixtures": fixtures,
+        "record": record, "gamesLogged": len(games), "fixtures": fixtures,
         "teams": {t: {**tables.get(t, {"lg": tiers.get(t)}), "recent": g} for t, g in recent.items()},
         "pl": plx,
     }
+
+
+def for_phone(data: dict) -> dict:
+    """Only what the app shows: Premier League games, and the clubs in them."""
+    fixtures = [{k: f[k] for k in ("id", "h", "a", "ko", "p", "goals", "h2h", "bb")} for f in data["fixtures"] if "bb" in f]
+    clubs = {t for f in fixtures for t in (f["h"], f["a"])}
+    return {**{k: data[k] for k in ("built", "demo", "problems", "record", "pl")}, "fixtures": fixtures,
+            "teams": {t: x for t, x in data["teams"].items() if t in clubs}}
 
 
 def main() -> None:
@@ -318,15 +226,16 @@ def main() -> None:
     ap.add_argument("--demo", action="store_true", help="made-up odds and lower-league results")
     args = ap.parse_args()
     data = run(dt.datetime.now(dt.UTC), args.demo)
-    OUT.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False))
+    OUT.write_text(json.dumps(for_phone(data), separators=(",", ":"), ensure_ascii=False))
     # Counts only: no prices or tips in the log.
     fx = data["fixtures"]
     print(f"{len(fx)} fixtures: " + ", ".join(
         f"{n} {sum(f['lg'] == lg for f in fx)} ({sum(f['lg'] == lg and f['src'] == 'live' for f in fx)} live, "
         f"{sum(f['lg'] == lg and any(o['sky'] for o in f['odds'].values()) for f in fx)} with Sky Bet)"
-        for lg, n in data["leagues"].items()))
+        for lg, n in results.LEAGUES.items()))
     print("results up to", data["resultsTo"])
-    print("test on past seasons:", json.dumps(data["test"]))
+    picks = [f["bb"]["picks"] for f in fx if "bb" in f]
+    print(f"picks: {sum(map(len, picks))} over {len(picks)} games")
     print("builder check:", json.dumps(data["pl"].get("check")))
     print(f"{len(data['pl'].get('players', {}))} players; odds credits left: {data['odds']['remaining']}; "
           f"refreshed {data['odds']['refreshed']}; file {OUT.stat().st_size // 1024} KB")

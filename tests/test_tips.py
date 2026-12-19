@@ -1,5 +1,6 @@
 import datetime as dt
 import math
+import random
 
 import pytest
 
@@ -165,15 +166,6 @@ def test_rest_is_counted_from_each_sides_last_match():
     assert [x["rest"] for x in g] == [0, 0, -3, 0, -6]
 
 
-def test_backtest_reports_honestly_when_prices_are_right():
-    rows, _ = fake_results(NOW, 2026, [], [])  # prices here come from the true strengths
-    t = model.backtest(rows, NOW, seasons=1)
-    assert t["loss"]["market"] < t["loss"]["ours"]
-    assert t["tips"]["n"] > 50 and t["tips"]["roi"] < 2 * t["tips"]["se"]
-    assert t["hits"]["result"]["n"] == t["matches"] == sum(t["hits"][k]["n"] for k in ("E0", "E1", "E2", "E3") if k in t["hits"])
-    assert all(abs(b["said"] - b["did"]) < 0.12 for b in t["bands"] if b["n"] > 200)  # chances mean what they say
-
-
 def test_margin_removal():
     p = model.fair({"H": 1.25, "D": 6.0, "A": 11.0, "O": 1.6, "U": 2.3})
     assert p["H"] + p["D"] + p["A"] == pytest.approx(1) and p["O"] + p["U"] == pytest.approx(1)
@@ -223,9 +215,6 @@ def test_check_spots_real_patterns_and_noise():
     assert c["cards|h"]["gain"] < 0.02     # cards are pure chance here
 
 
-CHANCES = {"H": 0.6, "D": 0.22, "A": 0.18, "HD": 0.82, "DA": 0.4, "O1": 0.8, "O": 0.6, "U": 0.4, "O3": 0.35, "B": 0.55}
-
-
 def test_failed_bet_types_are_not_suggested():
     ms = _matches()
     r = builder.Rates(ms, 2026)
@@ -233,10 +222,40 @@ def test_failed_bet_types_are_not_suggested():
     link = together.learn(ms, lambda m: r.expected(m["h"], m["a"]))
     fx, _ = builder.fixture("T9", "T0", "R", r, pr, {}, (1, 1), (1.5, 1.2), link)
     good = {f"{s}|{w}": {"gain": 1} for s in ("corners", "cards") for w in "tha"}
-    legs = builder.all_legs(fx, "T9", "T0", CHANCES, {}, r, pr, good)
-    assert any(x["key"].startswith("corners|h") for x in builder.suggest(legs))
-    legs = builder.all_legs(fx, "T9", "T0", CHANCES, {}, r, pr, {})
-    assert builder.suggest(legs) == [] and {x["kind"] for x in legs} == {"match"}
+    legs = builder.all_legs(fx, "T9", "T0", {}, r, pr, good)
+    assert any(x["key"].startswith("corners|h") for x in builder.stand_outs(legs))
+    assert builder.all_legs(fx, "T9", "T0", {}, r, pr, {}) == []
+
+
+def test_picks_are_few_varied_likely_and_out_of_the_ordinary():
+    rng = random.Random(4)
+    legs = [{"key": f"{s}|p{i}|{n}", "p": (p := rng.uniform(0.3, 0.99)), "usual": p * rng.uniform(0.6, 1.2), "group": f"p{i}",
+             "kind": "player", "why": ""} for i in range(12) for s in ("shots", "fouls", "fouled") for n in (1, 2)]
+    legs += [{"key": f"{s}|{w}|5", "p": 0.8, "usual": 0.4, "group": f"{s}-{w}", "kind": "team", "why": ""}
+             for s in ("corners", "tshots", "cards") for w in "ha"]
+    got = builder.stand_outs(legs)
+    kinds = [x["key"].split("|")[0] for x in got]
+    assert len(got) == builder.PICKS and [x["p"] for x in got] == sorted((x["p"] for x in got), reverse=True)
+    assert all(0.6 <= x["p"] <= 0.92 and x["p"] > x["usual"] for x in got)
+    assert max(kinds.count(k) for k in kinds) <= 2 and sum(k in together.TEAM_BETS for k in kinds) <= 2
+    names = [x["key"].split("|")[1] for x in got if x["key"].split("|")[1].startswith("p")]
+    assert len(set(names)) == len(names)
+
+
+def test_players_get_more_shots_at_home():
+    ms = _matches()
+    for m in ms:
+        m["home"] |= {"shots": 15, "sot": 5}
+        m["away"] |= {"shots": 10, "sot": 4}
+    r = builder.Rates(ms, 2026)
+    link = together.learn(ms, lambda m: r.expected(m["h"], m["a"]))
+    one = {"mins": 900, "starts": 10, "apps": 10, "shots": 20, "sot": 8, "goals": 2, "fouls": 10, "fouled": 10, "yel": 2, "xg": 2,
+           "last": None, "pos": "ST", "status": "a", "reg": True}
+    table = {t: {**one, "id": t, "team": t} for t in ("T1", "T2")}
+    fx, _ = builder.fixture("T1", "T2", "R", r, builder.PlayerRates(table), table, (1, 1), (1.5, 1.2), link)
+    home, away = (builder.means(x) for x in fx["players"])
+    assert home["shots"] / away["shots"] == pytest.approx(1.5, abs=0.05)
+    assert home["sot"] / away["sot"] == pytest.approx(1.25, abs=0.05)
 
 
 def test_a_few_clean_games_do_not_make_a_player_unbookable():
@@ -246,15 +265,6 @@ def test_a_few_clean_games_do_not_make_a_player_unbookable():
     pr = builder.PlayerRates(table)
     usual = pr.norm["FB", "yel"]
     assert 0.6 * usual < pr.per90(table["clean"], "yel") < usual
-
-
-@pytest.mark.parametrize("tip, pick", [("D", "H"), ("A", "H"), ("U", "O"), ("H", "H"), ("O", "H")])
-def test_one_game_never_suggests_opposite_bets(tip, pick):
-    p = {"H": 0.56, "D": 0.24, "A": 0.2, "O": 0.55, "U": 0.45, "O1": 0.8, "O3": 0.3, "B": 0.6, "HD": 0.8, "DA": 0.44}
-    fx = {"h": "A", "a": "B", "p": p, "tips": [{"s": tip, "why": []}], "pick": {"s": pick, "why": []}}
-    got = [x["s"] for x in build.best_options(fx, {}, [])]
-    assert got[0] == tip and len(set(got)) == len(got)
-    assert not any(build.clashes(s, got) for s in got)
 
 
 def test_player_totals_must_add_up_to_their_teams():

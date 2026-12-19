@@ -1,13 +1,9 @@
 import datetime as dt
 import json
-import math
 import random
 
-import numpy as np
-import pytest
-
 from tests.replay import game_stats, made_up_totals, replay
-from tips import builder, history, together
+from tips import history, together
 
 UTC = dt.UTC
 
@@ -100,7 +96,6 @@ def test_prices_are_kept_only_when_they_change_and_across_months(tmp_path):
         now = t0 + dt.timedelta(days=day)
         seen = history.record_odds([_event(p, now)], ["E0"], now, tmp_path)
     assert len(seen["E0-A-B"]) == 2
-    assert history.movement(seen["E0-A-B"], now)["H"]["from"] == 2.5
     assert history.record_odds([_event(9, now)], [], now, tmp_path)["E0-A-B"] == seen["E0-A-B"]  # not refreshed
 
 
@@ -111,11 +106,10 @@ def _fixture(m, p=0.6):
                 "goals": [0.2], "yel": [0.2]}
                for x in (starter, sub)]
     curve = {s: {w: [0.5] * 19 for w in "tha"} for s in together.TEAM_BETS}
-    ready = [{"name": "Safer", "p": 0.5, "legs": [{"key": "res|H|1"}, {"key": f"yel|{starter}|1"}]},
-             {"name": "Balanced", "p": 0.3, "legs": [{"key": "res|H|1"}, {"key": f"shots|{sub}|1"}]}]
-    return {"id": "E0-A-B", "lg": "E0", "h": "A", "a": "B", "ko": m["ko"], "p": chances, "best": [{"s": "H"}, {"s": "B"}],
-            "odds": {"H": {"sky": 1.9, "avg": 1.8}}, "tips": [{"s": "H"}], "mk": {"H": 0.5},
-            "bb": {"curve": curve, "players": players, "legs": [{"key": f"shots|{starter}|1", "p": 0.7}], "ready": ready}}
+    picks = [{"key": f"yel|{starter}|1", "p": 0.7}, {"key": "tshots|h|12", "p": 0.65}, {"key": f"shots|{sub}|1", "p": 0.8}]
+    return {"id": "E0-A-B", "lg": "E0", "h": "A", "a": "B", "ko": m["ko"], "p": chances,
+            "odds": {"H": {"sky": 1.9, "avg": 1.8}}, "mk": {"H": 0.5},
+            "bb": {"curve": curve, "players": players, "picks": picks}}
 
 
 def test_predictions_lock_at_kickoff_and_are_marked_once(tmp_path):
@@ -141,25 +135,5 @@ def test_predictions_lock_at_kickoff_and_are_marked_once(tmp_path):
     assert not any(sub in k for k, *_ in done["legs"])           # substitutes are not marked
     marks = {k: x for k, _, x in done["legs"]}
     assert (marks["saves|h|3"], marks["tshots|h|12"], marks["tsot|a|4"], marks["most|h|1"]) == (1, 0, 1, 0)
-    assert [x["name"] for x in done["ready"]] == ["Safer"] and done["ready"][0]["won"] == 1
-    assert s["tips"] == {"n": 1, "won": 1, "profit": 0.8}
-    assert s["best"]["did"] == 1 and s["best"]["n"] == 2
-
-
-def test_ready_made_builders_are_varied_and_near_their_target():
-    rng = random.Random(4)
-    legs = [{"key": f"{s}|p{i}|1", "p": rng.uniform(0.45, 0.88), "lift": rng.uniform(1.05, 1.5), "group": f"p{i}",
-             "kind": "player", "why": ""} for i in range(9) for s in ("shots", "fouls", "yel")]
-    legs += [{"key": f"res|{s}|1", "p": p, "lift": 1.2, "group": "result", "kind": "match", "why": ""} for s, p in (("H", 0.55), ("HD", 0.8))]
-    mean = dict(goals=0.1, sot=0.4, shots=1.2, fouls=1.2, fouled=1.0, yel=0.2)
-    rows = [{"id": f"p{i}", "side": "ha"[i % 2], **{k: [1 - math.exp(-m)] for k, m in mean.items()}} for i in range(9)]
-    flat = {"spread": [1.0] * 6, "low": np.eye(12).tolist()}
-    exp = {"goals": (2, 1), "sot": (5, 4), "shots": (14, 12), "corners": (5, 5), "cards": (2, 2), "fouls": (11, 11)}
-    out = builder.ready_made(legs, together.Match(exp, flat, 4000), rows)
-    assert [b["name"] for b in out] == ["Safer", "Balanced", "Bigger price"]
-    for b, (_, target, _) in zip(out, builder.LADDER):
-        keys = [x["key"] for x in b["legs"]]
-        assert len({k.split("|")[1] if not k.startswith("res") else "result" for k in keys}) == len(keys)
-        assert sum(k.startswith("fouls") for k in keys) <= 1
-        assert b["p"] == pytest.approx(target, rel=0.31)
-    assert len({tuple(sorted(x["key"] for x in b["legs"])) for b in out}) == 3
+    assert [x for _, _, x in done["picks"]] == [1, 0]             # the player who did not start is left out
+    assert s["picks"] == {"n": 2, "said": 0.675, "did": 0.5}

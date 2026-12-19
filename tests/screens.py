@@ -59,77 +59,71 @@ def main() -> int:
             if over > 0:
                 errors.append(f"{name} is {over}px wider than the phone")
 
-        page.click("nav [data-tab=best]")
-        if __import__("re").search(r"\b\d+/\d+\b|Evens", page.locator("main").inner_text()):
-            errors.append("odds are showing as fractions")
-        print("best bets:", page.locator("main section").count(), "games,", page.locator("main .opt").count(), "options")
-        wide("Best bets")
-        if page.locator("[data-act=ready]").count():
-            page.locator("[data-act=ready]").first.click()
-            if not page.locator("dialog[open] .card").count():
-                errors.append("ready-made builder did not open")
-            page.locator("dialog[open] [data-act=close]").click()
-        page.click("nav [data-tab=accas]")
-        print("accas:", page.locator("[data-act=readyacca]").count(), "ready-made,", page.locator("main .card").count(), "tips,", page.locator(".game").count(), "games")
-        wide("Accas")
-        if page.locator(".price:enabled").count():
-            page.locator(".price:enabled").first.click()
-            page.locator("#slip").click()
-            if not page.locator("dialog[open] .big, dialog[open] .nums").count():
-                errors.append("acca slip did not open")
-            page.locator("dialog[open] [data-act=close]").click()
-            page.locator(".game .teams").first.click()
-            page.locator("dialog[open] [data-act=close]").click()
-        page.click("nav [data-tab=build]")
-        if page.locator("#bbfx").count():
-            games = page.locator("#bbfx option").count()
-            for head in ("all", "res", "shots", "sot", "goals", "fouls", "fouled", "yel", "corners", "saves"):
-                page.click(f"[data-k=head][data-v={head}]")
-                print(f"build a bet, {head}:", games, "games,", page.locator(".hm tr").count(), "rows,", page.locator(".hot").count(), "squares")
-                wide(f"Build a bet, {head}")
-                cut = page.evaluate("[...document.querySelectorAll('.hot,.hm th,.heads button')].filter(e => e.scrollWidth > e.clientWidth + 1).length")
-                if cut or not page.locator(".hot").count():
-                    errors.append(f"Build a bet, {head}: {cut} labels cut off, {page.locator('.hot').count()} squares")
-            for f, keys, want in linked_chances(data):
-                got = page.evaluate("([id, ks]) => { const f = fxById[id]; return together(f, ks.map((k) => ({ k, ...legInfo(f, k) }))); }", [f, keys])
-                print(f"linked picks, {len(keys)} together: server {want:.1%}, phone {got:.1%}")
-                if abs(got - want) > 0.004 + 0.06 * want:
-                    errors.append(f"phone and server disagree on {' + '.join(k.split('|')[0] for k in keys)}: {got:.3f} v {want:.3f}")
-            page.click("[data-k=head][data-v=sot]")
-            before = page.locator(".hm").last.locator(".hot").first.inner_text()
-            page.click("[data-act=supersub]")
-            after = page.locator(".hm").last.locator(".hot").first.inner_text()
-            if int(after.rstrip("%")) < int(before.rstrip("%")):
-                errors.append("Super Sub made a player less likely")
-            page.click("[data-act=supersub]")
-            page.locator(".hot").nth(1).click()
-            page.click("[data-k=head][data-v=corners]")
-            page.locator(".hot").nth(2).click()
-            if page.locator(".hot[aria-pressed=true]").count() != 1:
-                errors.append("tapping a square did not select it")
+        def cut_off(name):
+            n = page.evaluate("[...document.querySelectorAll('.hot,.hm th,.heads button,.pick i,nav button')].filter(e => e.scrollWidth > e.clientWidth + 1).length")
+            if n:
+                errors.append(f"{name}: {n} labels cut off")
+
+        games = page.locator("#bbfx option").count()
+        shown = [len(f["bb"]["picks"]) for f in data["fixtures"]]
+        print(f"picks: {games} games, {page.locator('.pick').count()} on screen, {min(shown, default=0)} to {max(shown, default=0)} a game")
+        wide("Picks")
+        cut_off("Picks")
+        if games and not page.locator(".pick").count() and shown[0]:
+            errors.append("no picks on screen")
+        if "shown so far" not in page.locator(".score").inner_text() and "marked after" not in page.locator(".score").inner_text():
+            errors.append("no line saying how the picks have done")
+        if page.locator(".pick").count() >= 2:
+            page.locator(".pick").nth(0).click()
+            page.locator(".pick").nth(1).click()
+            if page.locator(".pick[aria-pressed=true]").count() != 2:
+                errors.append("tapping a pick did not add it")
             took = page.evaluate("() => { const t = performance.now(); played = null; bbSheet(); return performance.now() - t; }")
             print(f"two picks worked out in {took:.0f} ms")
             page.locator("#slip").click()
-            if "Fair odds" not in page.locator("dialog[open]").inner_text():
-                errors.append("bet builder gave no fair odds")
-            if "chance" not in page.locator("dialog[open] .big").inner_text():
-                errors.append("bet builder gave no overall chance")
+            text = page.locator("dialog[open]").inner_text()
+            if "Fair odds" not in text or "chance" not in text:
+                errors.append("your bet gave no chance or fair odds")
+            page.locator("dialog[open] [data-act=leg]").first.click()
+            if page.locator("dialog[open] .card").count() != 1:
+                errors.append("a pick could not be removed")
             page.locator("dialog[open] [data-act=close]").click()
+        for f, keys, want in linked_chances(data):
+            got = page.evaluate("([id, ks]) => { const f = fxById[id]; return together(f, ks.map((k) => ({ k, ...legInfo(f, k) }))); }", [f, keys])
+            print(f"linked picks, {len(keys)} together: server {want:.1%}, phone {got:.1%}")
+            if abs(got - want) > 0.004 + 0.06 * want:
+                errors.append(f"phone and server disagree on {' + '.join(k.split('|')[0] for k in keys)}: {got:.3f} v {want:.3f}")
+        page.click("[data-act=more]")
+        for head in ("all", "form", "res", "shots", "sot", "goals", "fouls", "fouled", "yel", "corners", "saves"):
+            page.click(f"[data-k=head][data-v={head}]")
+            print(f"everything, {head}:", page.locator(".hm tr").count(), "rows,", page.locator(".hot").count(), "squares")
+            wide(f"Everything, {head}")
+            cut_off(f"Everything, {head}")
+            if head != "form" and not page.locator(".hot").count():
+                errors.append(f"Everything, {head}: nothing shown")
+        page.click("[data-k=head][data-v=shots]")
+        page.locator(".hot[data-key^='shots|']").first.click()
+        page.locator("#slip").click()
+        chances = "[...document.querySelectorAll('#sheetbody .card .muted')].map(e => parseInt(e.textContent)).reduce((a, b) => a + b)"
+        before = page.evaluate(chances)
+        page.click("[data-act=supersub]")
+        if "with Super Sub" not in page.locator("dialog[open]").inner_text() or page.evaluate(chances) < before:
+            errors.append("Super Sub did not raise the player's chance")
+        page.click("[data-act=supersub]")
+        page.locator("dialog[open] [data-act=close]").click()
+        page.select_option("#bbfx", index=games - 1)
+        if page.locator("#slip").is_visible():
+            errors.append("picks from one game were kept for another")
         page.click("nav [data-tab=stats]")
         for tab in ("teams", "pos", "players", "refs", "record"):
-            b = page.locator(f"[data-k=stab][data-v={tab}]")
-            if b.count():
-                b.click()
-                print(f"stats, {tab}:", page.locator("main tr").count(), "rows")
-                wide(f"Stats {tab}")
-        page.click("nav [data-tab=check]")
-        if page.locator("#tprice").count():
-            page.fill("#tprice", "2/1")
-            if not page.locator("#tipout .verdict").count():
-                errors.append("tip checker gave no verdict")
-            page.locator("[data-act=kind][data-v=player]").click()
-            print("tip checker:", page.locator("#tpl option").count(), "players")
-            wide("Check a tip")
+            page.click(f"[data-k=stab][data-v={tab}]")
+            print(f"stats, {tab}:", page.locator("main tr").count(), "rows")
+            wide(f"Stats {tab}")
+        page.evaluate("localStorage.setItem('tips.screen', JSON.stringify('accas'))")
+        page.reload()
+        page.wait_for_selector("main .chips, main p", timeout=15000)
+        if page.locator("#title").inner_text() != "Picks":
+            errors.append("a phone last left on a removed tab does not open on Picks")
     for e in errors:
         print("::error::" + e)
     return bool(errors)

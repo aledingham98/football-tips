@@ -1,38 +1,33 @@
 # Football Tips
 
-A phone app for weighing up football bets. It runs free on GitHub: a scheduled job fetches the
-data, works out the chances and publishes the page to GitHub Pages. It never places bets.
+A phone app for building Premier League bets. Pick a game and it shows the five bets that stand out, with the
+reason for each. It runs free on GitHub: a scheduled job fetches the data, works out the chances and publishes
+the page to GitHub Pages. It never places bets.
 
 | Screen | What it does |
 |---|---|
-| **Best bets** | The best options for every game, led by tips our stats rate higher than the average price does |
-| **Accas** | Ready-made accas, or build one from any game, with form and past meetings |
-| **Build a bet** | Pick a Premier League game, then a heading (result, shots, on target, scorers, fouls, fouls won, cards, corners, saves) for a heatmap of how likely each player or team is to do it. Tap picks to see their chance of all landing, and the fair odds |
-| **Stats** | Corners and cards by team, bookings by position, players per 90 minutes, referees |
-| **Check** | How often a tip has landed lately, and what price would be fair |
+| **Picks** | Five bets that stand out in each game. Tap them for the chance of all landing, and the fair odds. "See everything" opens every chance for the game, plus form and past meetings |
+| **Stats** | Corners and cards by team, bookings by position, players per 90 minutes, referees, and how our chances have turned out |
+
+The version with match tips, accas and all four leagues is kept at the tag `full-app`.
 
 ## Where the data comes from
 
-- **The Odds API**: live prices (`THE_ODDS_API_KEY` repository secret). `tips/odds.py` spreads the free 500 credits over the month.
+- **The Odds API**: live prices (`THE_ODDS_API_KEY` repository secret). Not shown in the app, only recorded. `tips/odds.py` spreads the free 500 credits over the month.
 - **football-data.co.uk**: results, corners, cards and average odds for all four leagues.
 - **premierleague.com**: line-ups, team match stats, player season stats, referees.
 - **Fantasy Premier League**: injuries, suspensions and expected goals.
 
 ## How it decides
 
-`tips/model.py` rates each club's attack and defence from three seasons of results, shots and shots on target
-in all four leagues, with the last few weeks counting most. Rest days and home advantage are allowed for. A tip is a bet those statistics rate as likelier than the average market price implies.
+`tips/builder.py` works out every chance from Premier League match stats. A pick must be at least 60% likely and
+likelier here than for an average team, or a typical player in that position. Types of bet that fail the test
+against the league average are never picked; nor are bookings and saves, which are too close to guesswork.
 
-`tips/experiment.py` (the **test-the-stats** workflow) compares versions of the statistics: settings are chosen
-on older seasons and scored on newer ones. The app shows how its tips would have done, good or bad.
-
-Results on 19 December 2026, on 2,883 newer matches: giving recent form more weight made the ratings more
-accurate, with small gains from rest days, each club's home advantage and ageing results over the summer.
-Red cards did not help. The average market price was still more accurate than the ratings. The strongest tips
-returned -5.6%, give or take 10%, so there is no sign yet that they beat the bookmakers.
-
-`tips/builder.py` handles corners, cards and players, and puts together the ready-made bet builders. Types of
-bet that fail its test against the league average are not suggested.
+`tips/model.py` rates each club's attack and defence from three seasons of results and shots in all four leagues.
+Its result chances appear under "See everything" but are never picks: on 2,883 past matches they were slightly
+less accurate than the bookmakers' average price. `tips/experiment.py` (the **test-the-stats** workflow)
+compares versions of those ratings.
 
 `tips/together.py` works out the chance of several picks in one game all landing. Picks are linked: a side on
 top has more shots, more corners and a better chance of winning. So each match is played out thousands of
