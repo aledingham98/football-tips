@@ -3,6 +3,7 @@
 Each club gets an attack and a defence rating from its results, recent games counting most.
 Goals are scarce and partly luck, so the ratings also use shots and shots on target. Ratings are
 pulled towards the average for the club's division, so a few odd results do not swing them far.
+Days of rest and each club's own home advantage are allowed for too.
 
 A tip is a bet our statistics rate as likelier than its average market price implies.
 """
@@ -14,16 +15,15 @@ import math
 
 import numpy as np
 
-# These settings were chosen by tips/experiment.py on 2023-25 and then scored on 2025-26 onwards.
+# These settings were chosen by tips/experiment.py on 2022-25 and then scored on 2025-26 onwards.
 HALF_LIFE = 300.0   # days for a match to lose half its weight
 WINDOW = 365 * 3
-RIDGE = 10.0        # strength of the pull towards the division average
-SHOT_MIX = 0.4      # 0 = rate teams on goals alone, 1 = on shots alone
-REST = False        # allow for one side having had longer to recover
-HOME_RIDGE = None   # give each club its own home advantage, pulled this hard towards the usual one
-REDS = False        # allow for red cards when learning from a result
-SUMMER = 0.0        # extra days of ageing for results from before each summer break
-FORM = 0.0          # extra weight for the last few weeks
+RIDGE = 6.0         # strength of the pull towards the division average
+SHOT_MIX = 0.6      # 0 = rate teams on goals alone, 1 = on shots alone
+REST = True         # allow for one side having had longer to recover
+HOME_RIDGE = 60.0   # give each club its own home advantage, pulled this hard towards the usual one
+SUMMER = 60.0       # extra days of ageing for results from before each summer break
+FORM = 3.0          # extra weight for the latest results, halving every 30 days
 EDGE, MAX_ODDS, MAX_GAP = 0.08, 4.5, 0.06
 GRID = 11
 _FACT = np.array([math.factorial(i) for i in range(GRID)], float)
@@ -34,8 +34,8 @@ DIVS = ("E0", "E1", "E2", "E3")
 class Ratings:
     def __init__(self, rows: list[dict], asof: dt.datetime, tiers: dict[str, str], *,
                  mix: float = SHOT_MIX, half_life: float = HALF_LIFE, ridge: float = RIDGE,
-                 rest: bool = REST, home_ridge: float | None = HOME_RIDGE, reds: bool = REDS,
-                 summer: float = SUMMER, form: float = FORM):
+                 rest: bool = REST, home_ridge: float | None = HOME_RIDGE,
+                 summer: float = SUMMER, form: float = FORM, near: Ratings | None = None):
         rows = [r for r in rows if r["ko"] < asof and (asof - r["ko"]).days <= WINDOW]
         self.n = len(rows)
         tier = {}
@@ -56,20 +56,19 @@ class Ratings:
         if form:
             w *= 1 + form * 0.5 ** (age / 30)
         N = len(rows)
-        X = np.zeros((2 * N, 4 + 2 * L + (3 if home_ridge else 2) * T))
+        X = np.zeros((2 * N, 3 + 2 * L + (3 if home_ridge else 2) * T))
         y = np.array([r["hg"] for r in rows] + [r["ag"] for r in rows], float)
         target = (1 - mix) * y + mix * shot_goals(rows, y) if mix else y
         k = np.arange(N)
         X[:, 0] = 1
         X[k, 1] = 1
-        A, D, TA, TD, HT = 4, 4 + L, 4 + 2 * L, 4 + 2 * L + T, 4 + 2 * L + 2 * T
+        A, D, TA, TD, HT = 3, 3 + L, 3 + 2 * L, 3 + 2 * L + T, 3 + 2 * L + 2 * T
         X[k, A + th] = 1; X[k, D + ta] = -1; X[k, TA + h] = 1; X[k, TD + a] = -1
         X[N + k, A + ta] = 1; X[N + k, D + th] = -1; X[N + k, TA + a] = 1; X[N + k, TD + h] = -1
-        # Each of these helps one side exactly as much as it hurts the other.
-        for col, on, x in ((2, rest, [r.get("rest") or 0 for r in rows]),
-                           (3, reds, [(r.get("ar") or 0) - (r.get("hr") or 0) for r in rows])):
-            if on:
-                X[:N, col], X[N:, col] = x, np.negative(x)
+        # Rest and a club's own home advantage help one side exactly as much as they hurt the other.
+        if rest:
+            X[:N, 2] = [r.get("rest") or 0 for r in rows]
+            X[N:, 2] = -X[:N, 2]
         if home_ridge:
             X[k, HT + h], X[N + k, HT + h] = 1, -1
         W = np.concatenate([w, w])
@@ -79,7 +78,10 @@ class Ratings:
         if home_ridge:
             pen[HT:] = home_ridge
         b = np.zeros(X.shape[1])
-        b[0] = math.log(max(0.2, (W @ target) / W.sum()))
+        if near and near.teams == self.teams and len(near.b) == len(b):
+            b = near.b.copy()  # last week's answer is close, so start from it
+        else:
+            b[0] = math.log(max(0.2, (W @ target) / W.sum()))
         for _ in range(12):
             mu = np.exp(np.clip(X @ b, -4, 3))
             g = X.T @ (W * (target - mu)) - pen * b
@@ -88,11 +90,11 @@ class Ratings:
             b += step
             if np.abs(step).max() < 1e-6:
                 break
-        self.mu0, self.home = b[0], b[1]
+        self.b, self.mu0, self.home = b, b[0], b[1]
         tix = np.array([DIVS.index(tier[t]) for t in sorted(tier)])
         self.att = b[A + tix] + b[TA:TA + T]
         self.dfn = b[D + tix] + b[TD:TD + T]
-        self.rest, self.red = b[2], b[3]
+        self.rest = b[2]
         self.own = b[HT:] if home_ridge else np.zeros(T)
         mu = np.exp(X @ b)
         self.rho = self._rho(mu[:N], mu[N:], y[:N], y[N:], w)
@@ -258,11 +260,12 @@ def walk(rows: list[dict], seasons: set[int], **settings):
         if r["season"] in seasons and len(fair(r["avg"])) >= 3:
             d = r["ko"].date()
             weeks.setdefault(d - dt.timedelta(days=d.weekday()), []).append(r)
+    rt = None
     for monday, games in sorted(weeks.items()):
         asof = dt.datetime.combine(monday, dt.time(0), dt.UTC)
         if sum(r["ko"] < asof for r in rows) < 1000:
             continue
-        rt = Ratings(rows, asof, {t: g["lg"] for g in games for t in (g["h"], g["a"])}, **settings)
+        rt = Ratings(rows, asof, {t: g["lg"] for g in games for t in (g["h"], g["a"])}, near=rt, **settings)
         for g in games:
             yield g, rt.predict(g["h"], g["a"], g["rest"]), fair(g["avg"])
 
@@ -272,7 +275,7 @@ def outcome(g: dict) -> dict[str, bool]:
     return {"H": h > a, "D": h == a, "A": h < a, "O": h + a > 2, "U": h + a < 3}
 
 
-VERSION = 3  # raise this when the test changes, so a saved result is not reused
+VERSION = 4  # raise this when the test changes, so a saved result is not reused
 
 
 def backtest(rows: list[dict], now: dt.datetime, seasons: int = 2) -> dict:
@@ -280,6 +283,15 @@ def backtest(rows: list[dict], now: dt.datetime, seasons: int = 2) -> dict:
     latest = max(r["season"] for r in rows)
     tips, likely = Tally(), Tally()
     loss, n = {"ours": 0.0, "market": 0.0}, 0
+    hits: dict[str, dict] = {}
+    bands: dict[int, list] = {}
+
+    def hit(name, bets, won, ours, mk):
+        x = hits.setdefault(name, {"n": 0, "ours": 0, "market": 0})
+        x["n"] += 1
+        x["ours"] += won[max(bets, key=lambda s: ours[s])]
+        x["market"] += won[max(bets, key=lambda s: mk[s])]
+
     for g, ours, mk in walk(rows, set(range(latest - seasons + 1, latest + 1))):
         won = outcome(g)
         n += 1
@@ -289,8 +301,21 @@ def backtest(rows: list[dict], now: dt.datetime, seasons: int = 2) -> dict:
         for s in mk:
             if is_tip(ours[s], mk[s], g["avg"][s]):
                 tips.add(g["avg"][s], won[s], ours[s])
+        for name in ("result", g["lg"]):
+            hit(name, "HDA", won, ours, mk)
+        if "O" in mk:
+            hit("goals", "OU", won, ours, mk)
+        for s in mk:
+            band = bands.setdefault(min(int(ours[s] * 10) * 10, 70), [0, 0.0, 0])
+            band[0] += 1
+            band[1] += ours[s]
+            band[2] += won[s]
         top = max((s for s in "HAOU" if s in mk), key=lambda s: ours[s])
         if ours[top] >= 0.5:
             likely.add(g["avg"][top], won[top], ours[top])
     return {"v": VERSION, "run": now.date().isoformat(), "matches": n, "seasons": seasons,
-            "loss": {k: round(v / max(n, 1), 4) for k, v in loss.items()}, "tips": tips.out(), "likely": likely.out()}
+            "loss": {k: round(v / max(n, 1), 4) for k, v in loss.items()}, "tips": tips.out(), "likely": likely.out(),
+            "hits": {k: {"n": x["n"], "ours": round(x["ours"] / x["n"], 4), "market": round(x["market"] / x["n"], 4)}
+                     for k, x in hits.items()},
+            "bands": [{"from": b, "n": x[0], "said": round(x[1] / x[0], 4), "did": round(x[2] / x[0], 4)}
+                      for b, x in sorted(bands.items()) if x[0] >= 30]}

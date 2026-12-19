@@ -5,7 +5,7 @@ data, works out the chances and publishes the page to GitHub Pages. It never pla
 
 | Screen | What it does |
 |---|---|
-| **Best bets** | The best options for every game, led by tips where our stats beat the average price |
+| **Best bets** | The best options for every game, led by tips our stats rate higher than the average price does |
 | **Accas** | Ready-made accas, or build one from any game, with form and past meetings |
 | **Builders** | Premier League corners, cards, shots, fouls and scorers, with ready-made bet builders for each match |
 | **Stats** | Corners and cards by team, bookings by position, players per 90 minutes, referees |
@@ -21,14 +21,15 @@ data, works out the chances and publishes the page to GitHub Pages. It never pla
 ## How it decides
 
 `tips/model.py` rates each club's attack and defence from three seasons of results, shots and shots on target
-in all four leagues. A tip is a bet those statistics rate as likelier than the average market price implies.
+in all four leagues, with the last few weeks counting most. Rest days and home advantage are allowed for. A tip is a bet those statistics rate as likelier than the average market price implies.
 
 `tips/experiment.py` (the **test-the-stats** workflow) compares versions of the statistics: settings are chosen
 on older seasons and scored on newer ones. The app shows how its tips would have done, good or bad.
 
-On 19 December 2026 the chosen version picked 266 tips from 2,883 newer matches and returned +0.1%, give or
-take 10%. In other words it roughly broke even, with too few tips to say more. Adding shots made the ratings
-more accurate, but average market prices were still more accurate than the ratings overall.
+Results on 19 December 2026, on 2,883 newer matches: giving recent form more weight made the ratings more
+accurate, with small gains from rest days, each club's home advantage and ageing results over the summer.
+Red cards did not help. The average market price was still more accurate than the ratings. The strongest tips
+returned -5.6%, give or take 10%, so there is no sign yet that they beat the bookmakers.
 
 `tips/builder.py` handles corners, cards and players, and puts together the ready-made bet builders. Types of
 bet that fail its test against the league average are not suggested.

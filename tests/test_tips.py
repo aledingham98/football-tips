@@ -138,20 +138,20 @@ def test_shots_make_the_ratings_better():
     assert loss[0.7] < loss[0.0]
 
 
-def test_ratings_find_rest_red_card_and_home_effects():
+def test_ratings_find_rest_and_home_effects():
     """Build results where each effect is known, and check that the ratings recover it."""
     import numpy as np
     rng, clubs = np.random.default_rng(5), [f"T{i}" for i in range(20)]
     rows, start = [], dt.datetime(2024, 8, 1, 15, tzinfo=dt.UTC)
     for i in range(3000):
         h, a = rng.choice(20, 2, replace=False)
-        rest, hr, ar = float(rng.integers(-4, 5)), int(rng.random() < 0.1), int(rng.random() < 0.1)
-        lift = 0.05 * rest + 0.4 * (ar - hr) + (0.35 if h == 0 else 0)
+        rest = float(rng.integers(-4, 5))
+        lift = 0.05 * rest + (0.35 if h == 0 else 0)
         rows.append({"lg": "E0", "ko": start + dt.timedelta(hours=6 * i), "h": clubs[h], "a": clubs[a], "rest": rest,
-                     "hr": hr, "ar": ar, "hg": int(rng.poisson(1.5 * math.exp(lift))), "ag": int(rng.poisson(1.2 * math.exp(-lift)))})
+                     "hg": int(rng.poisson(1.5 * math.exp(lift))), "ag": int(rng.poisson(1.2 * math.exp(-lift)))})
     asof = rows[-1]["ko"] + dt.timedelta(days=1)
-    rt = model.Ratings(rows, asof, {}, mix=0, half_life=5000, rest=True, reds=True, home_ridge=10)
-    assert rt.rest == pytest.approx(0.05, abs=0.01) and rt.red == pytest.approx(0.4, abs=0.08)
+    rt = model.Ratings(rows, asof, {}, mix=0, half_life=5000, summer=0, form=0, rest=True, home_ridge=10)
+    assert rt.rest == pytest.approx(0.05, abs=0.01)
     assert int(np.argmax(rt.own)) == rt.teams["T0"] and rt.own[rt.teams["T0"]] > 0.15
     tired, fresh = rt.predict("T1", "T2", -4)["H"], rt.predict("T1", "T2", 4)["H"]
     assert fresh > tired + 0.05
@@ -170,6 +170,8 @@ def test_backtest_reports_honestly_when_prices_are_right():
     t = model.backtest(rows, NOW, seasons=1)
     assert t["loss"]["market"] < t["loss"]["ours"]
     assert t["tips"]["n"] > 50 and t["tips"]["roi"] < 2 * t["tips"]["se"]
+    assert t["hits"]["result"]["n"] == t["matches"] == sum(t["hits"][k]["n"] for k in ("E0", "E1", "E2", "E3") if k in t["hits"])
+    assert all(abs(b["said"] - b["did"]) < 0.12 for b in t["bands"] if b["n"] > 200)  # chances mean what they say
 
 
 def test_margin_removal():

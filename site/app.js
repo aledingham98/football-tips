@@ -66,7 +66,7 @@ function chosen() {
     <div class="chips">${chipFor("day", "all", "All days")}${days.map((d) => chipFor("day", d, d)).join("")}</div>`;
   return [chips, all.filter((f) => (S.lg === "all" || f.lg === S.lg) && (S.day === "all" || dayKey(f.ko) === S.day))];
 }
-const KIND = { likely: "Most likely", safer: "Safer option", tip: "Our stats beat the price" };
+const KIND = { likely: "Most likely", safer: "Safer option", tip: "Our stats rate it higher" };
 function moved(f, s) {
   const m = f.moves?.[s], now = f.odds[s]?.avg;
   if (!now || !m || Math.abs(1 / now - 1 / m.from) < 0.015) return "";
@@ -282,17 +282,25 @@ function stats() {
 function record() {
   const r = D.record || {}, row = (n, x) => `<tr><td>${esc(n)}<small>${x.n.toLocaleString("en-GB")} marked</small></td><td>${pct(x.said)}</td><td><b>${pct(x.did)}</b></td></tr>`;
   const head = (t) => `<tr><th>${t}</th><th>We said</th><th>Landed</th></tr>`;
-  let h = `<p class="small">Every prediction is saved before kick-off and marked afterwards. If we are any good, the two columns should be close.</p>`;
+  const b = D.test?.hits && D.test, pc = (x) => `${(x * 100).toFixed(1)}%`;
+  const past = !b ? "" : `<h2>Tested on past seasons</h2>
+    <p class="small">${b.matches.toLocaleString("en-GB")} games from the last ${b.seasons} seasons, each predicted using only what was known before that week.</p>
+    <div class="card"><h3>How often our pick was right</h3><table><tr><th>Bet</th><th>Our stats</th><th>Bookies' favourite</th></tr>
+    ${[["Win, draw or lose", "result"], ["Over or under 2.5", "goals"], ...Object.entries(SHORT).map(([k, v]) => [`${v} results`, k])].filter(([, k]) => b.hits[k])
+      .map(([n, k]) => `<tr><td>${n}<small>${b.hits[k].n.toLocaleString("en-GB")} games</small></td><td><b>${pc(b.hits[k].ours)}</b></td><td>${pc(b.hits[k].market)}</td></tr>`).join("")}</table></div>
+    <div class="card"><h3>When we gave a chance, how often did it land?</h3><table>${head("Our chance")}
+    ${b.bands.map((x) => row(x.from === 70 ? "70% or more" : `${x.from}–${x.from + 9}%`, { n: x.n, said: x.said, did: x.did })).join("")}</table></div>`;
+  let h = `<h2 style="margin-top:8px">This season, live</h2><p class="small">Every prediction is saved before kick-off and marked afterwards. If we are any good, the two columns should be close.</p>`;
   if (!r.games) h += `<div class="card"><h3>Nothing marked yet</h3><p class="small" style="margin-bottom:0">${r.waiting ? `${r.waiting} games are saved and waiting for results.` : "Predictions are saved from 36 hours before kick-off."}</p></div>`;
   else {
     h += `<p class="small muted">${r.games} games since ${dayKey(r.since)}.${r.games < 100 ? " That is too few to judge by, so expect big gaps for now." : ""}</p>`;
     const own = [["Our best match options", r.best], ["Strongest builder options", r.top], ["Ready-made builders", r.ready]].filter(([, x]) => x);
     if (own.length) h += `<h2>What we suggested</h2><div class="card"><table>${head("Suggestion")}${own.map(([n, x]) => row(n, x)).join("")}</table></div>`;
-    if (r.tips) h += `<div class="card small">Tips where our stats beat the price: ${r.tips.won} of ${r.tips.n} won. £1 on each would be <b class="${r.tips.profit < 0 ? "bad" : "good"}">${r.tips.profit < 0 ? "down" : "up"} £${Math.abs(r.tips.profit).toFixed(2)}</b>.</div>`;
+    if (r.tips) h += `<div class="card small">Tips our stats rated higher than the price: ${r.tips.won} of ${r.tips.n} won. £1 on each would be <b class="${r.tips.profit < 0 ? "bad" : "good"}">${r.tips.profit < 0 ? "down" : "up"} £${Math.abs(r.tips.profit).toFixed(2)}</b>.</div>`;
     h += `<h2>By type of bet</h2><div class="card"><table>${head("Type")}${r.groups.map((g) => row(g.name, g)).join("")}</table></div>
       <h2>By how sure we were</h2><div class="card"><table>${head("Our chance")}${r.bands.map((b) => row(`${b.from}–${b.to}%`, b)).join("")}</table></div>`;
   }
-  return h;
+  return h + past;
 }
 
 /* ---------- tip checker ---------- */
@@ -420,7 +428,7 @@ function draw(keep = true) {
 }
 function footer() {
   const to = Object.entries(D.resultsTo).filter(([, d]) => d).map(([k, d]) => `${SHORT[k]} ${when(d, { day: "numeric", month: "short" })}`).join(", ");
-  return `<details><summary>About this data</summary><div class="small muted"><p>“Our stats” come from three seasons of results, shots and shots on target for results and goals, and from Premier League match stats for corners, cards and players. “Market” is the chance implied by the average price across UK bookmakers, with their cut removed. A tip is a bet our stats rate higher than the average price does.</p><p>Results up to: ${to || "none"}.</p>
+  return `<details><summary>About this data</summary><div class="small muted"><p>“Our stats” come from three seasons of results, shots and shots on target, with the last few weeks counting most. Days of rest and each club's home record are allowed for. Corners, cards and player bets come from Premier League match stats. “Market” is the chance implied by the average price across UK bookmakers, with their cut removed. A tip is a bet our stats rate higher than the average price does.</p><p>Results up to: ${to || "none"}.</p>
     ${D.problems.length ? `<p>Problems in the last update:</p><ul>${D.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}</div></details><p class="foot">Estimates, not promises. Only bet what you can afford to lose. 18+ · begambleaware.org</p>`;
 }
 function openSheet(kind, html) { sheetKind = kind; $("#sheetbody").innerHTML = html; const s = $("#sheet"); if (!s.open) s.showModal(); s.scrollTop = 0; }

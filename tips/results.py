@@ -65,7 +65,7 @@ def parse(body: bytes) -> list[dict]:
             "hg": None if hg is None else int(hg), "ag": None if ag is None else int(ag),
             "ref": (r.get("Referee") or "").strip(),
             "hc": _num(r, "HC"), "ac": _num(r, "AC"),
-            "hk": _cards(r, "H"), "ak": _cards(r, "A"), "hr": _num(r, "HR"), "ar": _num(r, "AR"),
+            "hk": _cards(r, "H"), "ak": _cards(r, "A"),
             "hs": _num(r, "HS"), "as": _num(r, "AS"), "hst": _num(r, "HST"), "ast": _num(r, "AST"),
             "avg": {"H": _num(r, "AvgH"), "D": _num(r, "AvgD"), "A": _num(r, "AvgA"),
                     "O": _num(r, "Avg>2.5"), "U": _num(r, "Avg<2.5")},

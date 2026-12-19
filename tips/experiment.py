@@ -73,15 +73,13 @@ def _gain(preds, base) -> tuple[float, float]:
     return d.mean(), d.std() / math.sqrt(len(d))
 
 
+# Changes to try against the version the app uses now. Tried and dropped in December 2026: red cards.
 IDEAS = {
-    "rest days": dict(rest=True),
-    "own home advantage (strong pull)": dict(home_ridge=60.0),
-    "own home advantage (weak pull)": dict(home_ridge=20.0),
-    "red cards": dict(reds=True),
-    "summer break, 60 days": dict(summer=60.0),
-    "summer break, 150 days": dict(summer=150.0),
+    "without rest days": dict(rest=False),
+    "without own home advantage": dict(home_ridge=None),
+    "without the summer break": dict(summer=0.0),
     "recent form counts double": dict(form=1.0),
-    "recent form counts four times": dict(form=3.0),
+    "recent form counts six times": dict(form=5.0),
 }
 
 
@@ -114,7 +112,7 @@ def main() -> None:
                 kept[key] = (g, cfg)
         ideas = {k: v for _, c in kept.values() for k, v in c.items()}
         grid = [{**ideas, "mix": m, "half_life": h, "ridge": r} for m, h, r in
-                itertools.product((0.4, 0.6), (200.0, 300.0, 450.0), (6.0, 10.0))]
+                itertools.product((0.6, 0.8), (300.0, 450.0), (4.0, 6.0))]
         tuned = sorted(zip(grid, map(flat, run(grid))), key=lambda x: -_gain(x[1], flat(base))[0])
         for c, p in tuned[:3] + tuned[-1:]:
             print(f"  {c}: {_gain(p, flat(base))[0]:+.2f}")
