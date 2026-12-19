@@ -8,7 +8,7 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
-from tips import builder, model, odds, pl, results
+from tips import builder, history, model, odds, pl, results
 from tips.http import FetchError
 
 OUT = Path("site/data.json")
@@ -58,7 +58,8 @@ def merge_pl(rows: list[dict], ms: list[dict]) -> list[dict]:
               "hg": m["hg"], "ag": m["ag"], "ref": m["ref"], "season": m["season"],
               "hc": m["home"]["corners"], "ac": m["away"]["corners"],
               "hk": m["home"]["cards"], "ak": m["away"]["cards"],
-              "hs": m["home"]["shots"], "as": m["away"]["shots"], "avg": none, "max": none}
+              "hs": m["home"]["shots"], "as": m["away"]["shots"],
+              "hst": m["home"]["sot"], "ast": m["away"]["sot"], "avg": none, "max": none}
              for m in ms if (m["season"], m["h"], m["a"]) not in have]
     return sorted(rows + extra, key=lambda r: r["ko"])
 
@@ -100,52 +101,79 @@ def _won(g: dict) -> str:
     return "W" if g["f"] > g["a"] else "L" if g["f"] < g["a"] else "D"
 
 
+_GOALS = {"O": (lambda f, a: f + a > 2, "had 3 or more goals"), "U": (lambda f, a: f + a < 3, "had 2 or fewer goals"),
+          "O1": (lambda f, a: f + a > 1, "had 2 or more goals"), "B": (lambda f, a: f > 0 and a > 0, "saw both teams score")}
+
+
 def reasons(sel: str, fx: dict, recent: dict, h2h: list[dict]) -> list[str]:
     """Plain facts from the results that bear on one selection."""
     h, a = fx["h"], fx["a"]
     out = []
-    if sel in "HDA":
-        back, opp, bv, ov = (h, a, "H", "A") if sel != "A" else (a, h, "A", "H")
-        for t, v, good in ((back, bv, "W" if sel != "D" else "D"), (opp, ov, "L" if sel != "D" else "D")):
-            gs = [g for g in recent.get(t, []) if g["v"] == v][-8:]
-            if len(gs) >= 4:
-                n = sum(_won(g) == good for g in gs)
-                word = {"W": "won", "L": "lost", "D": "drawn"}[good]
-                out.append(f"{t} have {word} {n} of their last {len(gs)} {'at home' if v == 'H' else 'away'}")
-        if len(h2h) >= 3 and sel != "D":
-            n = sum((m["hg"] > m["ag"]) == (m["h"] == back) and m["hg"] != m["ag"] for m in h2h)
-            out.append(f"{back} won {n} of the last {len(h2h)} meetings")
-    else:
-        over = sel == "O"
+    if sel in _GOALS:
+        test, words = _GOALS[sel]
         for t in (h, a):
             gs = recent.get(t, [])[-10:]
             if len(gs) >= 5:
-                n = sum((g["f"] + g["a"] > 2) == over for g in gs)
-                out.append(f"{n} of {t}'s last {len(gs)} had {'3 or more' if over else '2 or fewer'} goals")
+                out.append(f"{sum(test(g['f'], g['a']) for g in gs)} of {t}'s last {len(gs)} {words}")
         if len(h2h) >= 3:
-            n = sum((m["hg"] + m["ag"] > 2) == over for m in h2h)
-            out.append(f"{n} of the last {len(h2h)} meetings did too")
+            out.append(f"{sum(test(m['hg'], m['ag']) for m in h2h)} of the last {len(h2h)} meetings {words}")
+        return out
+    lands = {"H": "W", "A": "L", "D": "D", "HD": "WD", "DA": "LD"}[sel]  # seen from the home side
+    flip = {"W": "L", "L": "W", "D": "D"}
+    words = {"W": "won", "L": "lost", "D": "drawn", "WD": "avoided defeat in", "LD": "failed to win"}
+    for t, v, good in ((h, "H", lands), (a, "A", "".join(flip[x] for x in lands))):
+        gs = [g for g in recent.get(t, []) if g["v"] == v][-8:]
+        if len(gs) >= 4:
+            out.append(f"{t} have {words[good]} {sum(_won(g) in good for g in gs)} of their last {len(gs)} "
+                       f"{'at home' if v == 'H' else 'away'}")
+    if len(h2h) >= 3 and sel != "D":
+        back = h if "H" in sel else a
+        n = sum((m["hg"] > m["ag"]) == (m["h"] == back) for m in h2h if m["hg"] != m["ag"])
+        drew = sum(m["hg"] == m["ag"] for m in h2h)
+        out.append(f"{back} won {n} of the last {len(h2h)} meetings" + (f" and drew {drew}" if len(sel) == 2 else ""))
     return out
 
 
+RESULT = ("H", "D", "A", "HD", "DA")
+
+
 def assess(fx: dict, rt: model.Ratings, recent: dict, h2h: list[dict]) -> None:
-    mp = rt.predict(fx["h"], fx["a"])
-    mk = model.fair({s: o["avg"] for s, o in fx["odds"].items()})
-    bl = model.blend(mp, mk)
-    fx["p"] = {s: round(v, 4) for s, v in bl.items()}
-    fx["model"] = {s: round(mp[s], 4) for s in "HDAOU"}
+    """Our chances for a match, the market's, and the bets worth suggesting."""
+    avg = {s: o["avg"] for s, o in fx["odds"].items()}
+    ours, mk = rt.predict(fx["h"], fx["a"]), model.market_view(avg, rt, fx["h"], fx["a"])
+    for x in (ours, mk):
+        if x:
+            x["HD"], x["DA"] = x["H"] + x["D"], x["A"] + x["D"]
+    fx["p"] = {s: round(v, 4) for s, v in ours.items()}
+    fx["mk"] = {s: round(v, 4) for s, v in mk.items()}
     fx["goals"] = [round(g, 2) for g in rt.goals(fx["h"], fx["a"])]
-    fx["flags"] = []
-    for s, o in fx["odds"].items():
-        price = o["sky"] or o["avg"]
-        if s in mk and model.generous(mp[s], mk[s], price):
-            fx["flags"].append({"s": s, "edge": round(bl[s] * price - 1, 4),
-                                "why": reasons(s, fx, recent, h2h)})
-    fx["flags"].sort(key=lambda f: -f["edge"])
-    picks = [s for s in "HAOU" if s in fx["odds"]]
+    fx["tips"] = sorted(
+        ({"s": s, "edge": round(ours[s] * avg[s] - 1, 4), "why": reasons(s, fx, recent, h2h)}
+         for s in avg if s in mk and model.is_tip(ours[s], mk[s], avg[s])), key=lambda x: -x["edge"])
+    picks = [s for s in "HAOU" if s in avg]
     if picks:
-        best = max(picks, key=lambda s: bl[s])
-        fx["pick"] = {"s": best, "why": reasons(best, fx, recent, h2h)}
+        s = max(picks, key=lambda s: ours[s])
+        fx["pick"] = {"s": s, "why": reasons(s, fx, recent, h2h)}
+    fx["best"] = best_options(fx, recent, h2h)
+
+
+def best_options(fx: dict, recent: dict, h2h: list[dict]) -> list[dict]:
+    """Up to three match bets: where our stats beat the price, the likeliest, and a safer one."""
+    p, out = fx["p"], []
+    if fx["tips"]:
+        out.append({"kind": "tip", "s": fx["tips"][0]["s"], "why": fx["tips"][0]["why"]})
+    pick = fx.get("pick")
+    if pick and p[pick["s"]] >= 0.5 and pick["s"] not in [x["s"] for x in out]:
+        out.append({"kind": "likely", **pick})
+    used = {x["s"] in RESULT for x in out}
+    rest = [s for s in ("HD", "DA", "O1", "B", "U") if 0.58 <= p[s] <= 0.9 and p[s] > builder.USUAL[s] * 1.04
+            and (s in RESULT) not in used]
+    if not out and not rest:
+        rest = [max(("HD", "DA", "O1"), key=lambda s: p[s] / builder.USUAL[s])]
+    if rest:
+        s = max(rest, key=lambda s: p[s] / builder.USUAL[s] * p[s])
+        out.append({"kind": "safer", "s": s, "why": reasons(s, fx, recent, h2h)})
+    return out
 
 
 def run(now: dt.datetime, demo: bool = False) -> dict:
@@ -166,8 +194,10 @@ def run(now: dt.datetime, demo: bool = False) -> dict:
     except (FetchError, KeyError) as e:
         problems.append(f"Injury news: {e}")
 
+    root = history.ROOT
     if demo:
         from tests.fake import fake_odds, fake_results
+        from tests.replay import replay
         rows, csv_rows = fake_results(now, season, sched, ms)
         live, info = fake_odds(now, csv_rows), {"remaining": None, "fetched": {}, "refreshed": []}
     else:
@@ -183,6 +213,14 @@ def run(now: dt.datetime, demo: bool = False) -> dict:
     rows = merge_pl(rows, ms)
 
     fixtures = merge_fixtures(now, sched, csv_rows, live)
+    if demo:
+        root = Path("cache/demo-history")
+        games = replay(ms, season, root)
+    else:
+        playing = {t for m in sched if m["period"] not in ("PreMatch", "FullTime") and m["ko"] < now
+                   for t in (m["h"], m["a"])}
+        games = history.record_players(players_now, ms, season, playing, root) if ms and players_now else []
+    prices = history.record_odds(live, info["refreshed"], now, root)
     tiers = {t: f["lg"] for f in fixtures for t in (f["h"], f["a"])}
     rt = model.Ratings(rows, now, tiers)
     unknown = sorted({t for f in fixtures for t in (f["h"], f["a"])
@@ -196,6 +234,16 @@ def run(now: dt.datetime, demo: bool = False) -> dict:
     for r in rows:
         meetings[frozenset((r["h"], r["a"]))].append(
             {"d": r["ko"].date().isoformat(), "h": r["h"], "a": r["a"], "hg": r["hg"], "ag": r["ag"]})
+    if BACKTEST.exists() and not demo:
+        bt = json.loads(BACKTEST.read_text())
+    else:
+        bt = {}
+    stale = bt.get("v") != model.VERSION or bt["run"] < (today - dt.timedelta(days=6)).isoformat()
+    if stale and any(r["avg"]["H"] for r in rows):
+        bt = model.backtest(rows, now, seasons=1 if demo else 2)
+        if not demo:
+            BACKTEST.write_text(json.dumps(bt))
+
     for f in fixtures:
         h2h = meetings[frozenset((f["h"], f["a"]))][-6:]
         f["h2h"] = h2h
@@ -204,7 +252,7 @@ def run(now: dt.datetime, demo: bool = False) -> dict:
     plx: dict = {}
     if ms:
         rates = builder.Rates(ms, season)
-        table = builder.player_table(players_now, players_last, news, ms, season)
+        table = builder.player_table(players_now, players_last, news, ms, season, games)
         pr = builder.PlayerRates(table)
         checked = builder.check(ms)
         avg_goals = {}
@@ -222,7 +270,8 @@ def run(now: dt.datetime, demo: bool = False) -> dict:
             g = f["goals"]
             ratio = (g[0] / avg_goals.get(f["h"], 1.4), g[1] / avg_goals.get(f["a"], 1.4))
             bb = builder.fixture(f["h"], f["a"], ref, rates, pr, table, ratio)
-            bb["legs"] = builder.suggest(bb, f["h"], f["a"], table, rates, pr, recent, checked)
+            legs = builder.all_legs(bb, f["h"], f["a"], f["p"], table, rates, pr, recent, checked)
+            bb["legs"], bb["ready"] = builder.suggest(legs), builder.ready_made(legs)
             f["bb"] = bb
         refs = defaultdict(lambda: [0, 0])
         for m in ms:
@@ -236,24 +285,17 @@ def run(now: dt.datetime, demo: bool = False) -> dict:
             "check": checked, "latest": ms[-1]["ko"],
         }
 
-    if BACKTEST.exists() and not demo:
-        bt = json.loads(BACKTEST.read_text())
-    else:
-        bt = {}
-    if any(r["avg"]["H"] for r in rows) and bt.get("run", "") < (today - dt.timedelta(days=6)).isoformat():
-        bt = model.backtest(rows, now, seasons=1 if demo else 2)
-        if not demo:
-            BACKTEST.write_text(json.dumps(bt))
-
     for f in fixtures:
         f["id"] = f"{f['lg']}-{f['h']}-{f['a']}"
         f["ko"] = f["ko"].isoformat()
+        f["moves"] = history.movement(prices.get(f["id"], []), now)
+    record = history.record_predictions(fixtures, rows, ms, games, season, now, root)
     return {
         "built": now.isoformat(timespec="seconds"), "demo": demo, "season": season,
         "leagues": results.LEAGUES, "problems": problems,
         "odds": info, "resultsTo": {lg: max((r["ko"].date().isoformat() for r in rows if r["lg"] == lg), default=None)
                                     for lg in results.LEAGUES},
-        "test": bt, "fixtures": fixtures,
+        "test": bt, "record": record, "gamesLogged": len(games), "fixtures": fixtures,
         "teams": {t: {**tables.get(t, {"lg": tiers.get(t)}), "recent": g} for t, g in recent.items()},
         "pl": plx,
     }
@@ -276,6 +318,8 @@ def main() -> None:
     print("builder check:", json.dumps(data["pl"].get("check")))
     print(f"{len(data['pl'].get('players', {}))} players; odds credits left: {data['odds']['remaining']}; "
           f"refreshed {data['odds']['refreshed']}; file {OUT.stat().st_size // 1024} KB")
+    print(f"record: {data['gamesLogged']} player games, {data['record']['games']} predictions marked, "
+          f"{data['record']['waiting']} waiting")
     for p in data["problems"]:
         print("::warning::" + p)
 

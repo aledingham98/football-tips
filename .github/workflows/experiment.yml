@@ -1,0 +1,27 @@
+name: test-the-stats
+
+# Run by hand, or by pushing to the try-stats branch. Prints totals only; publishes nothing.
+on:
+  workflow_dispatch:
+  push:
+    branches: [try-stats]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --locked
+      - uses: actions/cache/restore@v4
+        with:
+          path: cache
+          key: tips-data-none
+          restore-keys: tips-data-
+      - run: uv run python -m tips.experiment
+        env:
+          OPENBLAS_NUM_THREADS: "1"

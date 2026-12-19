@@ -43,10 +43,12 @@ def fake_results(now: dt.datetime, season: int, sched: list[dict], ms: list[dict
         lh = math.exp(0.35 + power[h][0] - power[a][1])
         la = math.exp(0.12 + power[a][0] - power[h][1])
         avg = _prices(rng, lh, la)
+        hg, ag = (_pois(rng, lh), _pois(rng, la)) if played else (None, None)
+        hst, ast = _pois(rng, lh / 0.3), _pois(rng, la / 0.3)
         return {"lg": lg, "ko": ko, "h": h, "a": a, "season": y, "ref": "",
-                "hg": _pois(rng, lh) if played else None, "ag": _pois(rng, la) if played else None,
+                "hg": hg, "ag": ag, "hst": hst, "ast": ast,
                 "hc": _pois(rng, 5.3), "ac": _pois(rng, 4.6), "hk": _pois(rng, 1.9), "ak": _pois(rng, 2.1),
-                "hs": 12, "as": 10, "avg": avg, "max": {s: round(p * 1.05, 2) for s, p in avg.items()}}
+                "hs": hst + _pois(rng, 7), "as": ast + _pois(rng, 7), "avg": avg, "max": {s: round(p * 1.05, 2) for s, p in avg.items()}}
 
     played, coming = [], []
     for y in range(season - 3, season + 1):

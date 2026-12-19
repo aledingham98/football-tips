@@ -29,8 +29,8 @@ ul.why{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--ink2)}
 .add{min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--blue);color:var(--blue);font-weight:600;flex:none}
 .add[aria-pressed=true]{background:var(--blue);color:var(--card)}
 .game{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:10px;padding:10px 12px 12px}
-.game .teams{display:block;width:100%;text-align:left;padding:4px 0 10px;min-height:44px}
-.game .teams span{display:block;color:var(--ink2);font-size:13px}
+.teams{display:block;width:100%;text-align:left;padding:4px 0 10px;min-height:44px}
+.teams span{display:block;color:var(--ink2);font-size:13px}
 .prices{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 .price{min-height:52px;min-width:0;border:1px solid var(--edge);border-radius:8px;padding:4px 0;text-align:center;line-height:1.2}
 .price small{display:block;font-size:12px;color:var(--ink2);white-space:nowrap;letter-spacing:-.02em}
@@ -54,7 +54,7 @@ select,input{width:100%;min-height:48px;border:1px solid var(--edge);border-radi
 label{display:block;font-size:14px;color:var(--ink2);margin:12px 0 4px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 nav{position:fixed;inset:auto 0 0;display:flex;justify-content:center;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:2}
-nav button{flex:1;max-width:180px;min-height:56px;font-size:14px;color:var(--ink2)}
+nav button{flex:1;max-width:180px;min-height:56px;padding:0 2px;font-size:13px;white-space:nowrap;color:var(--ink2)}
 nav button[aria-current=page]{color:var(--blue);font-weight:700;box-shadow:inset 0 3px var(--blue)}
 .slip{position:fixed;left:12px;right:12px;bottom:calc(66px + env(safe-area-inset-bottom));max-width:696px;margin-inline:auto;min-height:52px;border-radius:14px;background:var(--blue);color:var(--card);font-weight:600;padding:0 16px;display:flex;justify-content:space-between;align-items:center;z-index:2}
 .slip[hidden]{display:none}
@@ -65,3 +65,5 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 .verdict.g{border-color:var(--good)}.verdict.b{border-color:var(--bad)}
 details{margin:10px 0}summary{min-height:44px;display:flex;align-items:center;color:var(--blue);cursor:pointer}
 .foot{color:var(--ink2);font-size:13px;margin:28px 0 8px}
+.opt{border-top:1px solid var(--line);padding:12px 0}.opt:last-child{padding-bottom:2px}
+.tag{font-size:13px;color:var(--blue);font-weight:600}.tag.good{color:var(--good)}.card .teams{padding-top:0}.card details{margin:0;border-top:1px solid var(--line)}

@@ -5,10 +5,11 @@ data, works out the chances and publishes the page to GitHub Pages. It never pla
 
 | Screen | What it does |
 |---|---|
-| **Accas** | Upcoming games in the top four English leagues, with Sky Bet, average and best prices, form, past meetings, and picks where the odds look generous |
-| **Build a bet** | Premier League corners, cards, shots, fouls and scorers, with the strongest options for each match |
+| **Best bets** | The best options for every game, led by tips where our stats beat the average price |
+| **Accas** | Ready-made accas, or build one from any game, with form and past meetings |
+| **Builders** | Premier League corners, cards, shots, fouls and scorers, with ready-made bet builders for each match |
 | **Stats** | Corners and cards by team, bookings by position, players per 90 minutes, referees |
-| **Check a tip** | How often a tip has landed lately, and what price would be fair |
+| **Check** | How often a tip has landed lately, and what price would be fair |
 
 ## Where the data comes from
 
@@ -19,12 +20,17 @@ data, works out the chances and publishes the page to GitHub Pages. It never pla
 
 ## How it decides
 
-`tips/model.py` rates each club's attack and defence from three seasons of results. Each chance is 35% that
-model and 65% the bookmakers' average with their margin removed. The same rule that flags generous odds is
-replayed over the last two seasons every week, and the app shows how it did, good or bad.
+`tips/model.py` rates each club's attack and defence from three seasons of results, shots and shots on target
+in all four leagues. A tip is a bet those statistics rate as likelier than the average market price implies.
 
-`tips/builder.py` handles corners, cards and players. Types of bet that fail its test against the league
-average are not suggested.
+`tips/experiment.py` (the **test-the-stats** workflow) compares versions of the statistics: settings are chosen
+on older seasons and scored on newer ones. The app shows how its tips would have done, good or bad.
+
+`tips/builder.py` handles corners, cards and players, and puts together the ready-made bet builders. Types of
+bet that fail its test against the league average are not suggested.
+
+`tips/history.py` keeps the permanent record on the `history` branch: each player's stats game by game, prices
+over time, and every prediction with how it turned out.
 
 ## Working on it
 

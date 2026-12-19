@@ -66,7 +66,7 @@ def parse(body: bytes) -> list[dict]:
             "ref": (r.get("Referee") or "").strip(),
             "hc": _num(r, "HC"), "ac": _num(r, "AC"),
             "hk": _cards(r, "H"), "ak": _cards(r, "A"),
-            "hs": _num(r, "HS"), "as": _num(r, "AS"),
+            "hs": _num(r, "HS"), "as": _num(r, "AS"), "hst": _num(r, "HST"), "ast": _num(r, "AST"),
             "avg": {"H": _num(r, "AvgH"), "D": _num(r, "AvgD"), "A": _num(r, "AvgA"),
                     "O": _num(r, "Avg>2.5"), "U": _num(r, "Avg<2.5")},
             "max": {"H": _num(r, "MaxH"), "D": _num(r, "MaxD"), "A": _num(r, "MaxA"),

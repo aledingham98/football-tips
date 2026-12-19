@@ -1,4 +1,5 @@
 import datetime as dt
+import math
 
 import pytest
 
@@ -128,11 +129,40 @@ def test_past_test_never_sees_the_future():
     assert a == pytest.approx(b)
 
 
-def test_made_up_fair_market_shows_no_profit():
-    rows, _ = fake_results(NOW, 2026, [], [])
+def test_shots_make_the_ratings_better():
+    rows, _ = fake_results(NOW, 2026, [], [])  # made-up shots reflect each team's true strength
+    loss = {}
+    for mix in (0.0, 0.7):
+        xs = [-math.log(p[next(s for s in "HDA" if model.outcome(g)[s])]) for g, p, _ in model.walk(rows, {2026}, mix=mix)]
+        loss[mix] = sum(xs) / len(xs)
+    assert loss[0.7] < loss[0.0]
+
+
+def test_backtest_reports_honestly_when_prices_are_right():
+    rows, _ = fake_results(NOW, 2026, [], [])  # prices here come from the true strengths
     t = model.backtest(rows, NOW, seasons=1)
-    assert t["flags"]["roi"] < 2 * t["flags"]["se"]
-    assert t["loss"]["blend"] < t["loss"]["model"]
+    assert t["loss"]["market"] < t["loss"]["ours"]
+    assert t["tips"]["n"] > 50 and t["tips"]["roi"] < 2 * t["tips"]["se"]
+
+
+def test_margin_removal():
+    p = model.fair({"H": 1.25, "D": 6.0, "A": 11.0, "O": 1.6, "U": 2.3})
+    assert p["H"] + p["D"] + p["A"] == pytest.approx(1) and p["O"] + p["U"] == pytest.approx(1)
+    plain = {s: (1 / o) / (1 / 1.25 + 1 / 6 + 1 / 11) for s, o in (("H", 1.25), ("A", 11.0))}
+    assert p["H"] > plain["H"] and p["A"] < plain["A"]  # long shots carry more of the margin
+
+
+def test_goals_agree_with_the_prices():
+    true = model.markets(1.9, 0.8)
+    lh, la = model.implied_goals({s: true[s] for s in "HDAOU"}, (1.3, 1.3), 0.0)
+    assert (lh, la) == pytest.approx((1.9, 0.8), abs=0.01)
+
+
+def test_tips_need_our_stats_to_beat_the_average_price():
+    assert model.is_tip(0.55, 0.50, 2.0)
+    assert not model.is_tip(0.51, 0.50, 2.0)   # not enough in it
+    assert not model.is_tip(0.80, 0.50, 2.0)   # so far off that the price probably knows more
+    assert not model.is_tip(0.20, 0.10, 9.0)   # long shot
 
 
 def test_fixtures_merge_by_club_and_drop_started_games():
@@ -164,14 +194,19 @@ def test_check_spots_real_patterns_and_noise():
     assert c["cards|h"]["gain"] < 0.02     # cards are pure chance here
 
 
+CHANCES = {"H": 0.6, "D": 0.22, "A": 0.18, "HD": 0.82, "DA": 0.4, "O1": 0.8, "O": 0.6, "U": 0.4, "O3": 0.35, "B": 0.55}
+
+
 def test_failed_bet_types_are_not_suggested():
     ms = _matches()
     r = builder.Rates(ms, 2026)
     pr = builder.PlayerRates({})
     fx = builder.fixture("T9", "T0", "R", r, pr, {}, (1, 1))
     good = {f"{s}|{w}": {"gain": 1} for s in ("corners", "cards") for w in "tha"}
-    assert any(x["key"].startswith("corners|h") for x in builder.suggest(fx, "T9", "T0", {}, r, pr, {}, good))
-    assert builder.suggest(fx, "T9", "T0", {}, r, pr, {}, {}) == []
+    legs = builder.all_legs(fx, "T9", "T0", CHANCES, {}, r, pr, {}, good)
+    assert any(x["key"].startswith("corners|h") for x in builder.suggest(legs))
+    legs = builder.all_legs(fx, "T9", "T0", CHANCES, {}, r, pr, {}, {})
+    assert builder.suggest(legs) == [] and {x["kind"] for x in legs} == {"match"}
 
 
 def test_a_few_clean_games_do_not_make_a_player_unbookable():

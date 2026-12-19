@@ -33,7 +33,15 @@ def main() -> int:
             if over > 0:
                 errors.append(f"{name} is {over}px wider than the phone")
 
-        print("accas:", page.locator("main .card").count(), "tips,", page.locator(".game").count(), "games")
+        print("best bets:", page.locator("main section").count(), "games,", page.locator("main .opt").count(), "options")
+        wide("Best bets")
+        if page.locator("[data-act=ready]").count():
+            page.locator("[data-act=ready]").first.click()
+            if not page.locator("dialog[open] .card").count():
+                errors.append("ready-made builder did not open")
+            page.locator("dialog[open] [data-act=close]").click()
+        page.click("nav [data-tab=accas]")
+        print("accas:", page.locator("[data-act=readyacca]").count(), "ready-made,", page.locator("main .card").count(), "tips,", page.locator(".game").count(), "games")
         wide("Accas")
         if page.locator(".price:enabled").count():
             page.locator(".price:enabled").first.click()
@@ -54,7 +62,7 @@ def main() -> int:
                 errors.append("bet builder gave no verdict")
             page.locator("dialog[open] [data-act=close]").click()
         page.click("nav [data-tab=stats]")
-        for tab in ("teams", "pos", "players", "refs"):
+        for tab in ("teams", "pos", "players", "refs", "record"):
             b = page.locator(f"[data-k=stab][data-v={tab}]")
             if b.count():
                 b.click()
