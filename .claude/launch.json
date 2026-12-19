@@ -1,11 +1,1 @@
-{
-  "version": "0.0.1",
-  "configurations": [
-    {
-      "name": "streamlit",
-      "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "streamlit", "run", "app/Home.py", "--server.port", "8503", "--server.headless", "true"],
-      "port": 8503
-    }
-  ]
-}
+{"version":"0.0.1","configurations":[{"name":"app","runtimeExecutable":"python3","runtimeArgs":["-m","http.server","8765","--bind","127.0.0.1","--directory","site"],"port":8765}]}

@@ -1,0 +1,174 @@
+import datetime as dt
+
+import pytest
+
+from tests.fake import fake_results
+from tips import builder, build, http, model, odds, pl, results
+from tips.names import club
+
+NOW = dt.datetime(2026, 12, 19, 20, tzinfo=dt.UTC)
+
+
+@pytest.mark.parametrize("a,b", [
+    ("Manchester United", "Man United"), ("Nottingham Forest", "Nott'm Forest"),
+    ("Sheffield Wednesday", "Sheffield Weds"), ("Brighton and Hove Albion", "Brighton"),
+    ("Wolverhampton Wanderers", "Wolves"), ("Queens Park Rangers", "QPR"),
+    ("Milton Keynes Dons", "MK Dons"), ("AFC Wimbledon", "Wimbledon"), ("AFC Bournemouth", "Bournemouth"),
+    ("Tottenham Hotspur", "Tottenham"), ("Peterborough United", "Peterboro"),
+    ("West Bromwich Albion", "West Brom"), ("Crewe Alexandra", "Crewe"), ("Oxford United", "Oxford"),
+    ("Accrington Stanley", "Accrington"), ("Preston North End", "Preston"), ("Coventry City", "Coventry"),
+])
+def test_sources_agree_on_club_names(a, b):
+    assert club(a) == club(b)
+
+
+def test_similar_clubs_stay_apart():
+    names = ["Man City", "Man United", "Bristol City", "Bristol Rvs", "Sheffield United", "Sheffield Weds"]
+    assert len({club(n) for n in names}) == len(names)
+
+
+CSV = ("\ufeffDiv,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,FTR,HS,AS,HC,AC,HY,AY,HR,AR,MaxH,MaxD,MaxA,AvgH,AvgD,AvgA,Avg>2.5,Avg<2.5\n"
+       "E0,15/08/2026,20:00,Man United,Leeds,2,1,H,14,9,7,3,1,2,0,1,2.1,3.6,4.0,2.0,3.5,3.8,1.8,2.0\n"
+       "E1,20/12/2026,15:00,Derby,Stoke,,,,,,,,,,,,,,,2.4,3.2,3.0,,\n").encode()
+
+
+def test_reads_results_and_fixtures():
+    done, todo = results.parse(CSV)
+    assert (done["h"], done["hg"], done["ag"], done["hc"], done["ak"]) == ("Man Utd", 2, 1, 7, 3)
+    assert done["ko"].hour == 19  # 8pm British Summer Time
+    assert todo["hg"] is None and todo["avg"]["H"] == 2.4 and todo["avg"]["O"] is None
+
+
+def test_block_page_is_not_mistaken_for_results():
+    with pytest.raises(http.FetchError):
+        results.parse(b"<!DOCTYPE HTML><html>blocked</html>")
+
+
+def test_betting_sites_are_never_contacted_outside_github(monkeypatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    for url in ("https://www.football-data.co.uk/x.csv", "https://api.the-odds-api.com/v4/sports?apiKey=SECRET"):
+        with pytest.raises(http.FetchError) as e:
+            http.get(url)
+        assert "SECRET" not in str(e.value)
+
+
+def _event():
+    def book(key, h, over):
+        return {"key": key, "title": key, "markets": [
+            {"key": "h2h", "outcomes": [{"name": "Arsenal", "price": h}, {"name": "Leeds United", "price": 5.0},
+                                        {"name": "Draw", "price": 4.0}]},
+            {"key": "totals", "outcomes": [{"name": "Over", "price": over, "point": 2.5},
+                                           {"name": "Over", "price": 3.0, "point": 3.5},
+                                           {"name": "Under", "price": 2.0, "point": 2.5}]},
+            {"key": "h2h_lay", "outcomes": [{"name": "Arsenal", "price": 99}]}]}
+    return {"home_team": "Arsenal", "away_team": "Leeds United", "commence_time": "2026-12-20T15:00:00Z",
+            "bookmakers": [book("skybet", 1.5, 1.8), book("coral", 1.6, 1.9), book("betfair_ex_uk", 1.9, 2.4)]}
+
+
+def test_odds_keep_sky_average_and_best():
+    (e,) = odds.parse([_event()], "E0", "now")
+    h = e["odds"]["H"]
+    assert (h["sky"], h["avg"], h["best"], h["book"]) == (1.5, 1.55, 1.6, "coral")
+    assert e["odds"]["O"]["best"] == 1.9 and e["a"] == "Leeds"
+
+
+def test_odds_credits_last_the_month():
+    assert odds.affordable(352, dt.date(2026, 12, 19))
+    assert not odds.affordable(60, dt.date(2026, 12, 19))
+    remaining, day = 500, dt.date(2026, 12, 1)
+    for _ in range(31):
+        refreshed = False
+        for _run in range(3):
+            for _lg in range(4):
+                if odds.affordable(remaining, day):
+                    remaining -= odds.COST
+                    refreshed = True
+        assert refreshed, f"no odds left on {day}"
+        day += dt.timedelta(days=1)
+    assert remaining >= 0
+
+
+def test_refresh_plan():
+    soon, later, far = (NOW + dt.timedelta(hours=h) for h in (5, 72, 24 * 9))
+    today = NOW.isoformat()
+    ks = {"E0": [soon], "E1": [later], "E2": [far], "E3": [later]}
+    assert odds.plan(NOW, ks, {"E0": today, "E1": today}) == ["E0", "E3"]
+
+
+def test_positions_from_formation():
+    p = pl.slots([["g"], ["a", "b", "c"], ["rwb", "m1", "m2", "lwb"], ["rw", "st", "lw"]])
+    assert (p["a"], p["rwb"], p["m1"], p["rw"], p["st"]) == ("CB", "FB", "CM", "AM", "ST")
+    p = pl.slots([["g"], ["rb", "b", "c", "lb"], ["m1", "m2"], ["rw", "am", "lw"], ["st"]])
+    assert (p["rb"], p["m1"], p["am"], p["lw"], p["st"]) == ("FB", "CM", "AM", "AM", "ST")
+
+
+def test_count_chances():
+    c = builder.at_least(10, 1.0, 18)
+    assert c[0] == 1 and c[10] == pytest.approx(0.5421, abs=1e-3) and c == sorted(c, reverse=True)
+    wide = builder.at_least(10, 1.5, 60)
+    assert sum(wide[1:]) == pytest.approx(10, abs=0.05) and wide[16] > c[16]
+
+
+def test_model_learns_strength_and_adds_up():
+    rows, up = fake_results(NOW, 2026, [], [])
+    rt = model.Ratings(rows, NOW, {})
+    for f in up[:10]:
+        p = rt.predict(f["h"], f["a"])
+        assert p["H"] + p["D"] + p["A"] == pytest.approx(1) and p["O"] + p["U"] == pytest.approx(1)
+        assert p["O1"] > p["O"] > p["O3"]
+    gaps = [abs(rt.predict(f["h"], f["a"])["H"] - model.fair(f["avg"])["H"]) for f in up]
+    assert sum(gaps) / len(gaps) < 0.09  # the made-up prices come from the true strengths
+
+
+def test_past_test_never_sees_the_future():
+    rows, _ = fake_results(NOW, 2026, [], [])
+    cut = dt.datetime(2026, 10, 1, tzinfo=dt.UTC)
+    a = model.Ratings(rows, cut, {}).goals("Ashford", "Barton")
+    b = model.Ratings([r for r in rows if r["ko"] < cut], cut, {}).goals("Ashford", "Barton")
+    assert a == pytest.approx(b)
+
+
+def test_made_up_fair_market_shows_no_profit():
+    rows, _ = fake_results(NOW, 2026, [], [])
+    t = model.backtest(rows, NOW, seasons=1)
+    assert t["flags"]["roi"] < 2 * t["flags"]["se"]
+    assert t["loss"]["blend"] < t["loss"]["model"]
+
+
+def test_fixtures_merge_by_club_and_drop_started_games():
+    _, csv_rows = results.parse(CSV)
+    live = odds.parse([_event()], "E0", NOW.isoformat())
+    sched = [{"id": "1", "ko": dt.datetime(2026, 12, 20, 15, tzinfo=dt.UTC), "period": "PreMatch",
+              "h": "Arsenal", "a": "Leeds"}]
+    out = build.merge_fixtures(NOW, sched, [csv_rows], live)
+    assert [(f["h"], f["src"], f.get("pl")) for f in out] == [("Arsenal", "live", "1"), ("Derby", "daily averages", None)] \
+        or [(f["h"]) for f in out] == ["Derby", "Arsenal"]
+    assert build.merge_fixtures(NOW + dt.timedelta(days=2), sched, [csv_rows], live) == []
+
+
+def _matches(n=240):
+    import random
+    rng, teams, out = random.Random(3), [f"T{i}" for i in range(10)], []
+    for i in range(n):
+        h, a = rng.sample(range(10), 2)
+        side = lambda t: {"corners": sum(rng.random() < 0.2 + 0.06 * t for _ in range(10)), "cards": rng.randint(0, 4),
+                          "shots": 12, "sot": 4, "fouls": 10, "pos": {}, "subs": [], "carded": [], "scored": []}
+        out.append({"id": str(i), "ko": f"2026-{1 + i // 28:02d}-{1 + i % 28:02d}", "season": 2026, "h": teams[h],
+                    "a": teams[a], "hg": 1, "ag": 1, "ref": "R", "home": side(h), "away": side(a)})
+    return out
+
+
+def test_check_spots_real_patterns_and_noise():
+    c = builder.check(_matches())
+    assert c["corners|h"]["gain"] > 0.02   # corners depend on the team here
+    assert c["cards|h"]["gain"] < 0.02     # cards are pure chance here
+
+
+def test_failed_bet_types_are_not_suggested():
+    ms = _matches()
+    r = builder.Rates(ms, 2026)
+    pr = builder.PlayerRates({})
+    fx = builder.fixture("T9", "T0", "R", r, pr, {}, (1, 1))
+    good = {f"{s}|{w}": {"gain": 1} for s in ("corners", "cards") for w in "tha"}
+    assert any(x["key"].startswith("corners|h") for x in builder.suggest(fx, "T9", "T0", {}, r, pr, {}, good))
+    assert builder.suggest(fx, "T9", "T0", {}, r, pr, {}, {}) == []
