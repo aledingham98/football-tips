@@ -172,3 +172,12 @@ def test_failed_bet_types_are_not_suggested():
     good = {f"{s}|{w}": {"gain": 1} for s in ("corners", "cards") for w in "tha"}
     assert any(x["key"].startswith("corners|h") for x in builder.suggest(fx, "T9", "T0", {}, r, pr, {}, good))
     assert builder.suggest(fx, "T9", "T0", {}, r, pr, {}, {}) == []
+
+
+def test_a_few_clean_games_do_not_make_a_player_unbookable():
+    def p(i, yel, mins=810):
+        return {"pos": "FB", "mins": mins, "shots": 5, "sot": 1, "goals": 0, "fouls": 9, "yel": yel, "xg": 0, "last": None}
+    table = {str(i): p(i, 2) for i in range(40)} | {"clean": p(99, 0)}
+    pr = builder.PlayerRates(table)
+    usual = pr.norm["FB", "yel"]
+    assert 0.6 * usual < pr.per90(table["clean"], "yel") < usual

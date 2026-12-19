@@ -11,8 +11,10 @@ from tips.pl import POSITIONS
 # estimates worse than the league average.
 TEAM_LAST = 0.7     # how much a match from last season counts towards a team rate
 PRIOR = 30          # matches' worth of "average team" mixed into each team rate
-PLAYER_LAST = 0.4   # the same two settings for players
-PLAYER_PRIOR = 4    # full matches of "average for the position" mixed into each player rate
+PLAYER_LAST = 1.0   # the same for players
+# Full matches of "average for the position" mixed into each player's rate. Rarer events need
+# more. Tested two ways: predicting 2026/27 from 2025/26, and match by match for bookings and goals.
+PLAYER_PRIOR = {"shots": 15, "sot": 25, "fouls": 15, "goals": 25, "yel": 25}
 TEAM_STATS = ("corners", "cards", "shots", "sot", "fouls")
 
 
@@ -210,7 +212,7 @@ class PlayerRates:
         if p["last"]:
             n += PLAYER_LAST * p["last"]["mins"] / 90
             x += PLAYER_LAST * p["last"][k]
-        return (x + PLAYER_PRIOR * self.norm[p["pos"], k]) / (n + PLAYER_PRIOR)
+        return (x + PLAYER_PRIOR[k] * self.norm[p["pos"], k]) / (n + PLAYER_PRIOR[k])
 
     @staticmethod
     def minutes(p: dict) -> float:
