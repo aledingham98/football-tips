@@ -7,7 +7,7 @@ data, works out the chances and publishes the page to GitHub Pages. It never pla
 |---|---|
 | **Best bets** | The best options for every game, led by tips our stats rate higher than the average price does |
 | **Accas** | Ready-made accas, or build one from any game, with form and past meetings |
-| **Build a bet** | Pick a Premier League game, then a heading (shots, on target, fouls, cards, goals, corners) for a heatmap of how likely each player or team is to do it |
+| **Build a bet** | Pick a Premier League game, then a heading (result, shots, on target, scorers, fouls, fouls won, cards, corners, saves) for a heatmap of how likely each player or team is to do it. Tap picks to see their chance of all landing, and the fair odds |
 | **Stats** | Corners and cards by team, bookings by position, players per 90 minutes, referees |
 | **Check** | How often a tip has landed lately, and what price would be fair |
 
@@ -33,6 +33,12 @@ returned -5.6%, give or take 10%, so there is no sign yet that they beat the boo
 
 `tips/builder.py` handles corners, cards and players, and puts together the ready-made bet builders. Types of
 bet that fail its test against the league average are not suggested.
+
+`tips/together.py` works out the chance of several picks in one game all landing. Picks are linked: a side on
+top has more shots, more corners and a better chance of winning. So each match is played out thousands of
+times with the totals moving together as they do in real games. The app does the same sums on the phone, and
+`tests/screens.py` checks that the two agree. Tested on 385 Premier League games, on bets that one side plays
+well: four or five picks landed 12.6% of the time, where this said 11.8% and multiplying said 5.9%.
 
 `tips/history.py` keeps the permanent record on the `history` branch: each player's stats game by game, prices
 over time, and every prediction with how it turned out.

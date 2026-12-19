@@ -8,7 +8,7 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
-from tips import builder, history, model, odds, pl, results
+from tips import builder, history, model, odds, pl, results, together
 from tips.http import FetchError
 
 OUT = Path("site/data.json")
@@ -264,6 +264,7 @@ def run(now: dt.datetime, demo: bool = False) -> dict:
         table = builder.player_table(players_now, players_last, news, ms, season, games)
         pr = builder.PlayerRates(table)
         checked = builder.check(ms)
+        link = together.learn(ms, lambda m: rates.expected(m["h"], m["a"], m["ref"], rt.goals(m["h"], m["a"])))
         avg_goals = {}
         for t in {m["h"] for m in ms if m["season"] == season}:
             gs = [(m["hg"] if m["h"] == t else m["ag"]) for m in ms
@@ -278,11 +279,11 @@ def run(now: dt.datetime, demo: bool = False) -> dict:
                 ref = ""
             g = f["goals"]
             ratio = (g[0] / avg_goals.get(f["h"], 1.4), g[1] / avg_goals.get(f["a"], 1.4))
-            bb = builder.fixture(f["h"], f["a"], ref, rates, pr, table, ratio)
-            legs = builder.all_legs(bb, f["h"], f["a"], f["p"], table, rates, pr, recent, checked)
+            bb, played = builder.fixture(f["h"], f["a"], ref, rates, pr, table, ratio, tuple(g), link)
+            legs = builder.all_legs(bb, f["h"], f["a"], f["p"], table, rates, pr, checked)
             shown = [x["s"] for x in f["best"]]
             legs = [x for x in legs if not (x["key"].startswith("res|") and clashes(x["key"].split("|")[1], shown))]
-            bb["legs"], bb["ready"] = builder.suggest(legs), builder.ready_made(legs)
+            bb["legs"], bb["ready"] = builder.suggest(legs), builder.ready_made(legs, played, bb["players"])
             f["bb"] = bb
         refs = defaultdict(lambda: [0, 0])
         for m in ms:
@@ -293,7 +294,7 @@ def run(now: dt.datetime, demo: bool = False) -> dict:
             "posNames": pl.POSITIONS, "players": table,
             "refs": {r: {"n": n, "avg": round(k / n, 2)} for r, (n, k) in refs.items() if r},
             "mean": {s: round(rates.mean["home", s] + rates.mean["away", s], 2) for s in builder.TEAM_STATS},
-            "check": checked, "playerCheck": builder.check_players(ms), "latest": ms[-1]["ko"],
+            "check": checked, "link": {**link, "booked": together.BOOKED.tolist()}, "playerCheck": builder.check_players(ms), "latest": ms[-1]["ko"],
         }
 
     for f in fixtures:

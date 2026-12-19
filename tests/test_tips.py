@@ -4,7 +4,7 @@ import math
 import pytest
 
 from tests.fake import fake_results
-from tips import builder, build, http, model, odds, pl, results
+from tips import builder, build, http, model, odds, pl, results, together
 from tips.names import club
 
 NOW = dt.datetime(2026, 12, 19, 20, tzinfo=dt.UTC)
@@ -230,17 +230,18 @@ def test_failed_bet_types_are_not_suggested():
     ms = _matches()
     r = builder.Rates(ms, 2026)
     pr = builder.PlayerRates({})
-    fx = builder.fixture("T9", "T0", "R", r, pr, {}, (1, 1))
+    link = together.learn(ms, lambda m: r.expected(m["h"], m["a"]))
+    fx, _ = builder.fixture("T9", "T0", "R", r, pr, {}, (1, 1), (1.5, 1.2), link)
     good = {f"{s}|{w}": {"gain": 1} for s in ("corners", "cards") for w in "tha"}
-    legs = builder.all_legs(fx, "T9", "T0", CHANCES, {}, r, pr, {}, good)
+    legs = builder.all_legs(fx, "T9", "T0", CHANCES, {}, r, pr, good)
     assert any(x["key"].startswith("corners|h") for x in builder.suggest(legs))
-    legs = builder.all_legs(fx, "T9", "T0", CHANCES, {}, r, pr, {}, {})
+    legs = builder.all_legs(fx, "T9", "T0", CHANCES, {}, r, pr, {})
     assert builder.suggest(legs) == [] and {x["kind"] for x in legs} == {"match"}
 
 
 def test_a_few_clean_games_do_not_make_a_player_unbookable():
     def p(i, yel, mins=810):
-        return {"pos": "FB", "mins": mins, "shots": 5, "sot": 1, "goals": 0, "fouls": 9, "yel": yel, "xg": 0, "last": None}
+        return {"pos": "FB", "mins": mins, "shots": 5, "sot": 1, "goals": 0, "fouls": 9, "fouled": 9, "yel": yel, "xg": 0, "last": None}
     table = {str(i): p(i, 2) for i in range(40)} | {"clean": p(99, 0)}
     pr = builder.PlayerRates(table)
     usual = pr.norm["FB", "yel"]

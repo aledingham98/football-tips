@@ -6,6 +6,7 @@ import math
 from collections import Counter, defaultdict
 from itertools import combinations
 
+from tips import together
 from tips.pl import POSITIONS
 
 # Chosen by testing on 2025/26 and 2026/27 matches: lighter mixing made total-corner
@@ -13,9 +14,10 @@ from tips.pl import POSITIONS
 TEAM_LAST = 0.7     # how much a match from last season counts towards a team rate
 PRIOR = 30          # matches' worth of "average team" mixed into each team rate
 PLAYER_LAST = 1.0   # the same for players
+LATEST = 100        # recent matches that set the overall level: shots have crept up since last season
 # Full matches of "average for the position" mixed into each player's rate. Rarer events need
 # more. Tested two ways: predicting 2026/27 from 2025/26, and match by match for bookings and goals.
-PLAYER_PRIOR = {"shots": 10, "sot": 25, "fouls": 15, "goals": 25, "yel": 25}
+PLAYER_PRIOR = {"shots": 10, "sot": 25, "fouls": 15, "fouled": 8, "goals": 25, "yel": 25}
 TEAM_STATS = ("corners", "cards", "shots", "sot", "fouls")
 
 
@@ -68,6 +70,12 @@ class Rates:
             rn[m["ref"]] += w * (m["home"]["cards"] + m["away"]["cards"])
             rd[m["ref"]] += w * (self.mean["home", "cards"] + self.mean["away", "cards"])
         self._num, self._den, self._rn, self._rd = num, den, rn, rd
+        self.level = dict.fromkeys(TEAM_STATS, 1.0)
+        for s in TEAM_STATS:
+            lately = [(m[v][s], e) for m, _ in self.rows[-LATEST:]
+                      for v, e in zip(("home", "away"), self.expect(m["h"], m["a"], s, m["ref"]))]
+            if len(self.rows) >= LATEST and sum(e for _, e in lately):
+                self.level[s] = sum(x for x, _ in lately) / sum(e for _, e in lately)
         self.spread = {}
         for s in TEAM_STATS:
             tot = [m["home"][s] + m["away"][s] for m, _ in self.rows]
@@ -84,18 +92,35 @@ class Rates:
         return (self._rn[name] + k) / (self._rd[name] + k) if name else 1.0
 
     def expect(self, home: str, away: str, stat: str, ref: str = "") -> tuple[float, float]:
-        f = self.ref(ref) if stat == "cards" else 1.0
+        f = self.level[stat] * (self.ref(ref) if stat == "cards" else 1.0)
         return (self.mean["home", stat] * self.ratio("for", home, stat) * self.ratio("vs", away, stat) * f,
                 self.mean["away", stat] * self.ratio("for", away, stat) * self.ratio("vs", home, stat) * f)
 
 
-CHECKS = (("corners", "t", 10), ("corners", "h", 5), ("corners", "a", 5),
-          ("cards", "t", 4), ("cards", "h", 2), ("cards", "a", 2))
+    def expected(self, h: str, a: str, ref: str = "", goals: tuple[float, float] | None = None) -> dict:
+        """Both sides' expected totals. Without ``goals`` the league's usual score is used."""
+        return {"goals": goals or (1.55, 1.3), **{s: self.expect(h, a, s, ref) for s in TEAM_STATS}}
 
 
-def _count(m: dict, stat: str, who: str) -> int:
-    h, a = m["home"][stat], m["away"][stat]
-    return {"t": h + a, "h": h, "a": a}[who]
+CHECKS = ("corners|t|10", "corners|h|5", "corners|a|5", "most|h|1", "most|a|1", "cards|t|4", "cards|h|2", "cards|a|2",
+          "tshots|h|14", "tshots|a|11", "tsot|h|5", "tsot|a|4", "saves|h|3", "saves|a|3")
+
+
+def curves(exp: dict, link: dict, spread: dict, played: together.Match) -> dict:
+    """Chance of k or more for every team bet in one match."""
+    out: dict = {}
+    for bet, s in together.TEAM_BETS.items():
+        if bet == "most":
+            out[bet] = {w: {1: round(float(played.lands(f"most|{w}|1").mean()), 4)} for w in "had"}
+        elif bet == "saves":  # what is left of the other side's shots on target after their goals
+            out[bet] = {w: [round(float((played.n[w, s] >= k).mean()), 4) for k in range(9)] for w in "ha"}
+        else:
+            each = link["spread"][together.STATS.index(s)]
+            upto = {"corners": 18, "cards": 10, "shots": 24, "sot": 12}[s]
+            out[bet] = {w: at_least(mu, each, upto) for w, mu in zip("ha", exp[s])}
+            if s in ("corners", "cards"):
+                out[bet]["t"] = at_least(sum(exp[s]), spread[s], upto)
+    return out
 
 
 def check(ms: list[dict], skip: int = 150) -> dict:
@@ -107,18 +132,20 @@ def check(ms: list[dict], skip: int = 150) -> dict:
     for i in range(skip, len(ms), 10):
         past = ms[:i]
         r = Rates(past, ms[i]["season"])
-        base = {c: sum(_count(x, c[0], c[1]) >= c[2] for x in past) / i for c in CHECKS}
+        link = together.learn(past, lambda m: r.expected(m["h"], m["a"], m["ref"]))
+        base = {c: sum(together.landed(x, c) for x in past) / i for c in CHECKS}
         for m in ms[i:i + 10]:
+            exp = r.expected(m["h"], m["a"], m["ref"])
+            curve = curves(exp, link, r.spread, together.Match(exp, link, 4000))
             for c in CHECKS:
-                s, who, k = c
-                h, a = r.expect(m["h"], m["a"], s, m["ref"])
-                p = at_least({"t": h + a, "h": h, "a": a}[who], r.spread[s], k)[k]
-                logs[c].append((p, base[c], _count(m, s, who) >= k))
+                s, who, k = c.split("|")
+                logs[c].append((curve[s][who][int(k)], base[c], together.landed(m, c)))
     out = {}
-    for (s, who, k), rows in logs.items():
+    for c, rows in logs.items():
+        s, who, k = c.split("|")
         ours = sum((p - hit) ** 2 for p, _, hit in rows)
         average = sum((b - hit) ** 2 for _, b, hit in rows)
-        out[f"{s}|{who}"] = {"line": k, "n": len(rows), "gain": round(1 - ours / average, 4),
+        out[f"{s}|{who}"] = {"line": int(k), "n": len(rows), "gain": round(1 - ours / average, 4) if average else 0.0,
                              "said": round(sum(p for p, *_ in rows) / len(rows), 3),
                              "did": round(sum(hit for *_, hit in rows) / len(rows), 3)}
     return out
@@ -216,7 +243,7 @@ def player_table(now: dict, last: dict, news: dict, ms: list[dict], season: int,
                     log[pid].append({"d": m["ko"][:10], "o": opp, "v": v[0].upper(),
                                      "s": int(pid in s["pos"]), "k": int(pid in s["carded"]),
                                      "g": int(pid in s["scored"]),
-                                     **{k: seen[pid, m["id"]][k] for k in ("shots", "sot", "fouls")
+                                     **{k: seen[pid, m["id"]][k] for k in ("shots", "sot", "fouls", "fouled")
                                         if (pid, m["id"]) in seen}})
     last_four: dict[str, list[dict]] = defaultdict(list)
     for m in ms:
@@ -241,7 +268,7 @@ def player_table(now: dict, last: dict, news: dict, ms: list[dict], season: int,
             "status": n.get("status", "a"), "news": n.get("news", ""),
             "ks": sum(x["k"] for x in starts), "ls": len(starts),
             "log": log[pid][-10:],
-            "last": {k: last[pid][k] for k in ("mins", "starts", "shots", "sot", "goals", "fouls", "yel")}
+            "last": {k: last[pid][k] for k in ("mins", "starts", "shots", "sot", "goals", "fouls", "fouled", "yel")}
             if pid in last else None,
         }
     return out
@@ -250,7 +277,7 @@ def player_table(now: dict, last: dict, news: dict, ms: list[dict], season: int,
 class PlayerRates:
     """Per-90 rates, mixed with last season and with what is normal for the position."""
 
-    KEYS = ("shots", "sot", "goals", "fouls", "yel")
+    KEYS = ("shots", "sot", "goals", "fouls", "fouled", "yel")
 
     def __init__(self, players: dict[str, dict]):
         tot: dict = defaultdict(float)
@@ -278,36 +305,62 @@ class PlayerRates:
 
 
 def fixture(h: str, a: str, ref: str, rates: Rates, pr: PlayerRates, players: dict,
-            goal_ratio: tuple[float, float]) -> dict:
-    """Everything the Build a bet screen needs for one match."""
-    exp = {s: rates.expect(h, a, s, ref) for s in TEAM_STATS}
-    out: dict = {"ref": ref, "refRate": round(rates.ref(ref), 3), "exp": {}, "curve": {}, "players": []}
-    for s in ("corners", "cards", "shots"):
-        eh, ea = exp[s]
-        upto = {"corners": 18, "cards": 10, "shots": 40}[s]
-        out["exp"][s] = [round(eh, 2), round(ea, 2)]
-        if s != "shots":
-            out["curve"][s] = {"t": at_least(eh + ea, rates.spread[s], upto),
-                               "h": at_least(eh, rates.spread[s], upto),
-                               "a": at_least(ea, rates.spread[s], upto)}
+            goal_ratio: tuple[float, float], goals: tuple[float, float], link: dict) -> tuple[dict, together.Match]:
+    """Everything the Build a bet screen needs for one match, and the match played out many times."""
+    exp = rates.expected(h, a, ref, goals)
+    played = together.Match(exp, link)
+    out: dict = {"ref": ref, "refRate": round(rates.ref(ref), 3), "players": [],
+                 "exp": {s: [round(x, 3) for x in both] for s, both in exp.items()},
+                 "curve": curves(exp, link, rates.spread, played)}
+    out["exp"]["saves"] = [round(float(played.n[w, "saves"].mean()), 2) for w in "ha"]
     for side, team, opp in ((0, h, a), (1, a, h)):
         cards_norm = (rates.mean["home", "cards"] + rates.mean["away", "cards"]) / 2 * rates.ratio("for", team, "cards")
-        tilt = {"shots": rates.ratio("vs", opp, "shots"), "sot": rates.ratio("vs", opp, "sot"),
-                "fouls": rates.ratio("vs", opp, "fouls"), "goals": goal_ratio[side],
+        tilt = {**{s: rates.ratio("vs", opp, s) * rates.level[s] for s in ("shots", "sot", "fouls")},
+                "fouled": rates.ratio("for", opp, "fouls") * rates.level["fouls"], "goals": goal_ratio[side],
                 "yel": exp["cards"][side] / max(cards_norm, 0.1)}
         for p in players.values():
             if p["team"] != team or p["starts"] < 3 or p["status"] in "isun":
                 continue
             share = pr.minutes(p) / 90
-            row = {"id": p["id"], "side": "ha"[side]}
-            for k, upto in (("shots", 5), ("sot", 3), ("fouls", 4), ("goals", 2), ("yel", 1)):
+            row = {"id": p["id"], "side": "ha"[side], "mins": round(90 * share)}
+            for k, upto in (("shots", 5), ("sot", 3), ("fouls", 4), ("fouled", 4), ("goals", 2), ("yel", 1)):
                 row[k] = at_least(pr.per90(p, k) * share * tilt[k], 1.0, upto)[1:]
             out["players"].append(row)
-    return out
+    return out, played
+
+
+def means(row: dict) -> dict[str, float]:
+    """A player's expected count of each thing, worked back from his chance of at least one."""
+    return {k: -math.log(1 - min(row[k][0], 0.999)) for k in PlayerRates.KEYS}
+
+
+def _team_legs(fx: dict, names: dict[str, str], rates: Rates, checked: dict):
+    for bet, s in together.TEAM_BETS.items():
+        lines = {"corners": range(2, 13), "cards": range(2, 7), "tshots": range(6, 19), "tsot": range(2, 8),
+                 "saves": range(2, 6), "most": (1,)}[bet]
+        for who, curve in fx["curve"][bet].items():
+            if checked.get(f"{bet}|{who}", {}).get("gain", 0) <= 0:
+                continue
+            for k in lines:
+                if who == "t" and bet == "corners" and k < 7:
+                    continue
+                key = f"{bet}|{who}|{k}"
+                usual = sum(together.landed(m, key) for m, _ in rates.rows) / len(rates.rows)
+                seen = []
+                for team in names.values() if who == "t" else (names[who],):
+                    mine = [m for m, _ in rates.rows if team in (m["h"], m["a"])][-10:]
+                    if mine:
+                        n = sum(together.landed(m, key if who == "t" else f"{bet}|{'h' if m['h'] == team else 'a'}|{k}") for m in mine)
+                        seen.append(f"{n} of {team}'s last {len(mine)}")
+                # Shots, shots on target and the other keeper's saves are one idea: who is on top.
+                group = {"tshots": f"attack-{who}", "tsot": f"attack-{who}", "saves": f"attack-{'a' if who == 'h' else 'h'}",
+                         "most": "corners"}.get(bet, bet)
+                yield {"key": key, "p": curve[k], "lift": curve[k] / max(usual, 0.01), "group": group, "kind": "team",
+                       "why": "Landed in " + " and ".join(seen) if seen else ""}
 
 
 def all_legs(fx: dict, h: str, a: str, chances: dict, players: dict, rates: Rates, pr: PlayerRates,
-             recent: dict[str, list[dict]], checked: dict) -> list[dict]:
+             checked: dict) -> list[dict]:
     """Every leg we would be willing to suggest for a match.
 
     ``lift`` is how much likelier the leg is here than in an average match. Kinds of bet whose
@@ -318,28 +371,13 @@ def all_legs(fx: dict, h: str, a: str, chances: dict, players: dict, rates: Rate
         p = chances[s]
         kind = "goals" if s in ("O1", "O", "U", "B") else "result"
         legs.append({"key": f"res|{s}|1", "p": p, "lift": p / usual, "group": kind, "kind": "match", "why": ""})
-    for s, lines in (("corners", (7, 8, 9, 10, 11, 12)), ("cards", (2, 3, 4, 5, 6))):
-        base_mean = rates.mean["home", s], rates.mean["away", s]
-        for who, mean in (("t", sum(base_mean)), ("h", base_mean[0]), ("a", base_mean[1])):
-            if checked.get(f"{s}|{who}", {}).get("gain", 0) <= 0:
-                continue
-            base = at_least(mean, rates.spread[s], 18)
-            for k in lines if who == "t" else range(2, 8):
-                p = fx["curve"][s][who][k]
-                seen = []
-                for t in (h, a) if who == "t" else ({"h": h, "a": a}[who],):
-                    key = s[0] if who == "t" else s[0] + "f"
-                    games = [g for g in recent.get(t, []) if g.get(key) is not None][-10:]
-                    if games:
-                        seen.append(f"{sum(g[key] >= k for g in games)} of {t}'s last {len(games)}")
-                legs.append({"key": f"{s}|{who}|{k}", "p": p, "lift": p / max(base[k], 0.01), "group": s,
-                             "kind": "team", "why": "Landed in " + " and ".join(seen) if seen else ""})
+    legs += _team_legs(fx, {"h": h, "a": a}, rates, checked)
     for row in fx["players"]:
         p = players[row["id"]]
         if not p["reg"] or p["status"] == "d":
             continue
         share, n90 = pr.minutes(p) / 90, p["mins"] / 90
-        for k in ("shots", "sot", "fouls", "goals", "yel"):
+        for k in ("shots", "sot", "fouls", "fouled", "goals", "yel"):
             base = at_least(pr.norm[p["pos"], k] * share, 1.0, 4)
             why = (f"Booked in {p['ks']} of {p['ls']} starts this season" if k == "yel" else
                    f"{p['goals']:.0f} goals in {n90:.0f} full matches this season" if k == "goals" else
@@ -379,11 +417,12 @@ def suggest(legs: list[dict]) -> list[dict]:
 LADDER = (("Safer", 0.48, (2, 3)), ("Balanced", 0.28, (3, 4)), ("Bigger price", 0.12, (4, 5)))
 
 
-def ready_made(legs: list[dict]) -> list[dict]:
+def ready_made(legs: list[dict], played: together.Match, rows: list[dict]) -> list[dict]:
     """Three bet builders at different levels of risk, from legs that suit this match.
 
-    One leg per player, one on the result, one on goals, and one each on corners and cards, so no
-    two legs are versions of the same thing.
+    One leg per player, one on the result, one on goals, one on each side's attack, and one each on
+    corners and cards, so no two legs are versions of the same thing. Their chance of all landing
+    allows for how they affect each other.
     """
     pool = sorted((x for x in legs if 0.4 <= x["p"] <= 0.9 and x["lift"] > 1.02), key=_score, reverse=True)
     kept, count = [], Counter()
@@ -393,6 +432,14 @@ def ready_made(legs: list[dict]) -> list[dict]:
             count[x["group"]] += 1
             count[stat] += 1
             kept.append(x)
+    picked = {x["key"].split("|")[1] for x in kept}
+    for side in "ha":
+        played.share_out(side, {r["id"]: means(r) for r in rows if r["side"] == side and r["id"] in picked})
+    hits = {x["key"]: played.lands(x["key"]) for x in kept}
+
+    def chance(combo) -> float:
+        return together.all_land([x["p"] for x in combo], [hits[x["key"]] for x in combo])
+
     out, before = [], []
     for name, target, sizes in LADDER:
         best, best_score = None, -1.0
@@ -401,7 +448,10 @@ def ready_made(legs: list[dict]) -> list[dict]:
                 stats = Counter(x["key"].split("|")[0] for x in combo)
                 if len({x["group"] for x in combo}) < n or stats["fouls"] > 1 or max(stats.values()) > 2:
                     continue
-                p = math.prod(x["p"] for x in combo)
+                rough = math.prod(x["p"] for x in combo)
+                if not target * 0.4 <= rough <= target * 1.5:
+                    continue
+                p = chance(combo)
                 if not target * 0.8 <= p <= target * 1.3:
                     continue
                 keys = {x["key"] for x in combo}
@@ -411,5 +461,5 @@ def ready_made(legs: list[dict]) -> list[dict]:
                     best, best_score = combo, score
         if best:
             before.append({x["key"] for x in best})
-            out.append({"name": name, "p": round(math.prod(x["p"] for x in best), 4), "legs": [_tidy(x) for x in best]})
+            out.append({"name": name, "p": round(chance(best), 4), "legs": [_tidy(x) for x in best]})
     return out

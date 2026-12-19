@@ -72,12 +72,27 @@ def referee(match_id: str) -> str:
                  if o.get("type") == "Referee"), "")
 
 
+def _stats(match_id: str) -> dict[str, dict]:
+    stats, _ = get_json(f"{API}/v3/matches/{match_id}/stats")
+    return {s["side"]: s["stats"] for s in stats}
+
+
+def _add_saves(m: dict) -> bool:
+    """Fill in goalkeeper saves for a match stored before we kept them."""
+    try:
+        side = _stats(m["id"])
+        saves = [int(side[which].get("saves", 0)) for which in ("Home", "Away")]
+    except (FetchError, KeyError, TypeError, ValueError):
+        return False
+    m["home"]["saves"], m["away"]["saves"] = saves
+    return True
+
+
 def _detail(m: dict) -> dict:
     i = m["id"]
-    stats, _ = get_json(f"{API}/v3/matches/{i}/stats")
     lines, _ = get_json(f"{API}/v3/matches/{i}/lineups")
     events, _ = get_json(f"{API}/v1/matches/{i}/events")
-    side = {s["side"]: s["stats"] for s in stats}
+    side = _stats(i)
 
     def team(which: str, key: str) -> dict:
         s = side[which]
@@ -87,7 +102,7 @@ def _detail(m: dict) -> dict:
             "corners": int(s.get("wonCorners", 0)),
             "cards": int(s.get("totalYelCard", 0) + s.get("totalRedCard", 0)),
             "shots": int(s.get("totalScoringAtt", 0)), "sot": int(s.get("ontargetScoringAtt", 0)),
-            "fouls": int(s.get("fkFoulLost", 0)),
+            "fouls": int(s.get("fkFoulLost", 0)), "saves": int(s.get("saves", 0)),
             "pos": pos, "subs": [x["playerOnId"] for x in ev.get("subs", [])],
             "carded": sorted({c["playerId"] for c in ev.get("cards", []) if c.get("playerId")}),
             "scored": sorted({g["playerId"] for g in ev.get("goals", [])
@@ -121,6 +136,10 @@ def matches(sched: list[dict]) -> tuple[list[dict], list[str]]:
                 have[d["id"]] = d
             else:
                 failed += 1
+            if k % 40 == 0:
+                save()
+        old = [have[m["id"]] for m in sched if m["id"] in have and "saves" not in have[m["id"]]["home"]]
+        for k, _ in enumerate(pool.map(_add_saves, old), 1):
             if k % 40 == 0:
                 save()
     save()

@@ -11,7 +11,7 @@ let D, fxById = {};
 const S = {
   tab: store.get("screen", "build"), dec: store.get("decimal", true), lg: "all", day: "all",
   acca: store.get("acca", []), bb: store.get("bb", { fx: null, legs: [] }),
-  head: "all", everyone: false, stab: "teams", tstat: "corners", side: "for", sort: "shots", ppos: "all", pteam: "all",
+  head: "all", everyone: false, sub: store.get("supersub", false), stab: "teams", tstat: "corners", side: "for", sort: "shots", ppos: "all", pteam: "all",
   tip: { kind: "match", fx: "", bet: "H", player: "", pbet: "shots|1", price: "" },
 };
 
@@ -182,17 +182,23 @@ function gameSheet(f) {
 }
 
 /* ---------- build a bet ---------- */
-const TEAM_BETS = { corners: 1, cards: 1 };
+const TEAM_BETS = { corners: "corners", cards: "cards", tshots: "shots", tsot: "sot", saves: "saves", most: "corners" };
+const NOUN = { corners: "corners", cards: "cards", tshots: "shots", tsot: "shots on target", saves: "saves" };
+const teamBet = (f, k, who, n) => (k === "most" ? { h: `${f.h} to win most corners`, a: `${f.a} to win most corners`, d: "Equal corners" }[who]
+  : `${{ t: "Match", h: f.h, a: f.a }[who]}${k === "saves" ? " keeper" : ""} ${n}+ ${NOUN[k]}`);
 const plFx = () => upcoming().filter((f) => f.bb);
 function legInfo(f, key) {
   const [k, who, n] = key.split("|");
   if (k === "res") return { label: betName(f, who), p: f.p[who] };
-  if (TEAM_BETS[k]) return { label: `${{ t: "Match", h: f.h, a: f.a }[who]} ${n}+ ${k}`, p: f.bb.curve[k][who][+n] };
+  if (TEAM_BETS[k]) return { label: teamBet(f, k, who, n), p: f.bb.curve[k][who][+n] };
   const r = f.bb.players.find((x) => x.id === who), p = D.pl.players[who];
-  return r && p ? { label: `${p.name} ${pword(k, +n)}`, p: r[k][+n - 1] } : null;
+  return r && p ? { label: `${p.name} ${pword(k, +n)}`, p: chanceOf(r, k, +n), sub: S.sub } : null;
 }
-const pword = (k, n) => ({ shots: `${n}+ shot${n > 1 ? "s" : ""}`, sot: `${n}+ shot${n > 1 ? "s" : ""} on target`, fouls: `${n}+ foul${n > 1 ? "s" : ""}`, goals: n > 1 ? `to score ${n}+` : "to score", yel: "to be booked" }[k]);
-const STATS = { shots: ["Shots", [1, 2, 3]], sot: ["On target", [1, 2]], yel: ["Booked", [1]], goals: ["Scorer", [1, 2]], fouls: ["Fouls", [1, 2, 3]] };
+// A player's expected count of something. With Super Sub, his replacement's count is added to his.
+const expects = (r, k) => -Math.log(1 - Math.min(r[k][0], 0.999)) * (S.sub ? 90 / r.mins : 1);
+const chanceOf = (r, k, n) => (S.sub ? 1 - upTo(expects(r, k), 1)[n - 1] : r[k][n - 1]);
+const pword = (k, n) => ({ shots: `${n}+ shot${n > 1 ? "s" : ""}`, sot: `${n}+ shot${n > 1 ? "s" : ""} on target`, fouls: `${n}+ foul${n > 1 ? "s" : ""}`, fouled: `to be fouled ${n}+ time${n > 1 ? "s" : ""}`, goals: n > 1 ? `to score ${n}+` : "to score", yel: "to be booked" }[k]);
+const STATS = { shots: ["Shots", [1, 2, 3]], sot: ["On target", [1, 2]], yel: ["Booked", [1]], goals: ["Scorer", [1, 2]], fouls: ["Fouls", [1, 2, 3]], fouled: ["Fouls won", [1, 2, 3]] };
 const full = (p) => p.mins / 90;
 const logged = (p, k) => p.log.filter((g) => g.s && g[k] != null);
 const lastFew = (p, k) => { const g = logged(p, k).slice(-5); return g.length >= 3 ? ` <span>last ${g.length}: ${g.map((x) => x[k]).join(" ")}</span>` : ""; };
@@ -201,14 +207,17 @@ const thin = (p) => full(p) < 5;
 // The headings under each game. "cols" are the columns of its heatmap.
 const HEADS = {
   all: { t: "All", say: "Each player's chance of at least one." },
+  res: { t: "Result" },
   shots: { t: "Shots", cols: [1, 2, 3, 4], say: "Chance of each player having this many shots." },
   sot: { t: "On target", cols: [1, 2, 3], say: "Chance of each player having this many shots on target." },
+  goals: { t: "Scorers", cols: [1, 2], say: "Chance of each player scoring." },
   fouls: { t: "Fouls", cols: [1, 2, 3, 4], say: "Chance of each player giving away this many fouls." },
+  fouled: { t: "Fouls won", cols: [1, 2, 3, 4], say: "Chance of each player being fouled this many times." },
   yel: { t: "Cards", cols: [1], say: "Chance of each player being booked." },
-  goals: { t: "Goals", cols: [1, 2], say: "Chance of each player scoring." },
   corners: { t: "Corners" },
+  saves: { t: "Saves" },
 };
-const ALL = [["shots", "Shot"], ["sot", "On target"], ["fouls", "Foul"], ["yel", "Booked"], ["goals", "Goal"]];
+const ALL = [["shots", "Shot"], ["sot", "On target"], ["fouls", "Foul"], ["fouled", "Fouled"], ["yel", "Card"], ["goals", "Goal"]];
 const STEPS = 12; // shades in the heatmap; each shade means the same chance on every heading
 const shade = (p) => Math.min(STEPS - 1, Math.floor(p * STEPS));
 const hot = (key, p, label) => `<td><button class="hot h${shade(p)}" data-act="leg" data-key="${esc(key)}" aria-pressed="${S.bb.legs.includes(key)}" aria-label="${esc(label)}, ${pct(p)}">${p > 0.99 ? "99%" : pct(p)}</button></td>`;
@@ -226,17 +235,21 @@ function playerHeat(f, side, k) {
   rs.sort((x, y) => y[by][0] - x[by][0]);
   const cols = all ? ALL.map(([s]) => [s, 1]) : HEADS[k].cols.map((n) => [k, n]);
   const heads = all ? ALL.map(([, t]) => t) : k === "yel" ? ["Booked"] : k === "goals" ? ["Scores", "2 or more"] : HEADS[k].cols.map((n) => `${n}+`);
-  return `<h3 class="side">${esc(f[side])}</h3>` + hotTable({ all: 33, yel: 66, goals: 48 }[k] || 41, heads, rs.map((r) => {
+  return `<h3 class="side">${esc(f[side])}</h3>` + hotTable({ all: 28, yel: 66, goals: 48 }[k] || 41, heads, rs.map((r) => {
     const p = P[r.id], note = [all ? "" : usual(p, k), p.status === "d" ? `<span class="bad">doubtful</span>` : "", thin(p) ? "few games" : ""].filter(Boolean).join(" · ");
-    return `<tr><th scope="row">${esc(p.name)}${note ? `<small>${note}</small>` : ""}</th>${cols.map(([s, n]) => hot(`${s}|${r.id}|${n}`, r[s][n - 1], `${p.name} ${pword(s, n)}`)).join("")}</tr>`;
+    return `<tr><th scope="row">${esc(p.name)}${note ? `<small>${note}</small>` : ""}</th>${cols.map(([s, n]) => hot(`${s}|${r.id}|${n}`, chanceOf(r, s, n), `${p.name} ${pword(s, n)}`)).join("")}</tr>`;
   }).join(""));
 }
 function teamHeat(f, k, each, both) {
-  const b = f.bb, [eh, ea] = b.exp[k], name = { t: "Both teams", h: f.h, a: f.a }, exp = { t: eh + ea, h: eh, a: ea };
-  const rows = (whos, ns) => hotTable(34, ns.map((n) => `${n}+`), whos.map((w) => `<tr><th scope="row">${esc(name[w])}<small>expect ${exp[w].toFixed(1)}</small></th>${ns.map((n) => hot(`${k}|${w}|${n}`, b.curve[k][w][n], `${name[w]} ${n}+ ${k}`)).join("")}</tr>`).join(""));
+  const b = f.bb, [eh, ea] = b.exp[TEAM_BETS[k]], keeper = k === "saves" ? " keeper" : "", name = { t: "Both teams", h: f.h + keeper, a: f.a + keeper }, exp = { t: eh + ea, h: eh, a: ea };
+  const rows = (whos, ns) => hotTable(ns.length > 5 ? 29 : 34, ns.map((n) => `${n}+`), whos.map((w) => `<tr><th scope="row">${esc(name[w])}<small>expect ${exp[w].toFixed(1)}</small></th>${ns.map((n) => hot(`${k}|${w}|${n}`, b.curve[k][w][n], teamBet(f, k, w, n))).join("")}</tr>`).join(""));
+  if (!both) return rows(["h", "a"], each);
   const weak = D.pl.check?.[`${k}|t`]?.gain > 0.004 ? "" : `<p class="small muted">When tested, our totals for both teams together were no better than quoting the league average. Each team's own ${k} did better.</p>`;
   return `<h3 class="side">Each team</h3>${rows(["h", "a"], each)}<h3 class="side">Both teams together</h3>${weak}${rows(["t"], both)}`;
 }
+// One pick per row, for bets that either happen or do not.
+const listHeat = (f, keys) => hotTable(66, ["Chance"], keys.map((key) => { const x = legInfo(f, key); return `<tr><th scope="row">${esc(x.label)}</th>${hot(key, x.p, x.label)}</tr>`; }).join(""));
+const superSub = () => `<button class="switch" role="switch" data-act="supersub" aria-checked="${S.sub}"><span>Super Sub<small>Adds the replacement's count if a player is taken off</small></span><i></i></button>`;
 function build() {
   const fs = plFx();
   if (!fs.length) return `<p>No Premier League games with stats in the next 10 days.</p>`;
@@ -246,8 +259,13 @@ function build() {
   const key = `<div class="key" aria-hidden="true"><span>Less likely</span><i>${Array.from({ length: STEPS }, (_, i) => `<b class="h${i}"></b>`).join("")}</i><span>More likely</span></div>`;
   let h = `<label for="bbfx">Game</label><select id="bbfx" data-chg="bbfx">${days.map((d) => `<optgroup label="${d}">${fs.filter((x) => dayKey(x.ko) === d).map((x) => `<option value="${esc(x.id)}" ${x === f ? "selected" : ""}>${esc(game(x))}, ${time(x.ko)}</option>`).join("")}</optgroup>`).join("")}</select>
     <div class="heads">${Object.entries(HEADS).map(([v, x]) => chipFor("head", v, x.t).replace(`aria-pressed="${S.head === v}"`, `aria-pressed="${k === v}"`)).join("")}</div>`;
-  if (k === "corners") return `${h}<p class="small">Chance of at least this many corners.</p>${key}${teamHeat(f, k, [3, 4, 5, 6, 7], [7, 8, 9, 10, 11])}`;
-  h += `<p class="small">${HEADS[k].say} Tap a square to add it to your bet.</p>${key}`;
+  if (k === "corners") return `${h}<p class="small">Chance of at least this many corners.</p>${key}${teamHeat(f, k, [3, 4, 5, 6, 7], [7, 8, 9, 10, 11])}<h3 class="side">Most corners</h3>${listHeat(f, ["most|h|1", "most|a|1", "most|d|1"])}`;
+  const hard = ["h", "a"].some((w) => (D.pl.check?.[`saves|${w}`]?.gain ?? 0) < 0.02);
+  if (k === "saves") return `${h}<p class="small">Chance of each goalkeeper making at least this many saves.</p>${key}${teamHeat(f, k, [2, 3, 4, 5, 6])}${hard ? `<p class="small muted">Saves are hard to predict. When tested, these were only slightly better than quoting the league average.</p>` : ""}`;
+  if (k === "res") return `${h}<p class="small">Tap a square to add it to your bet.</p>${key}<h3 class="side">Result</h3>${listHeat(f, ["H", "D", "A", "HD", "DA"].map((s) => `res|${s}|1`))}<h3 class="side">Goals</h3>${listHeat(f, ["O1", "O", "O3", "U", "B"].map((s) => `res|${s}|1`))}`;
+  if (k === "shots") h += `<h2>Team shots</h2><p class="small">Chance of each team having at least this many shots.</p>${key}${teamHeat(f, "tshots", [8, 10, 12, 14, 16, 18])}<h2>Player shots</h2>`;
+  if (k === "sot") h += `<h2>Team shots on target</h2><p class="small">Chance of each team having at least this many on target.</p>${key}${teamHeat(f, "tsot", [2, 3, 4, 5, 6, 7])}<h2>Player shots on target</h2>`;
+  h += `<p class="small">${HEADS[k].say} Tap a square to add it to your bet.</p>${["shots", "sot"].includes(k) ? "" : key}${superSub()}`;
   if (k === "yel") h += `<p class="small">${f.bb.ref ? `Referee: <b>${esc(f.bb.ref)}</b>${ref ? `, ${ref.avg.toFixed(1)} cards a game over ${ref.n} games` : ""}.` : "Referee not announced yet."}</p>`;
   h += playerHeat(f, "h", k) + playerHeat(f, "a", k);
   h += `<button class="ghost" data-act="everyone">${S.everyone ? "Show likely starters only" : "Show the rest of the squads"}</button><p class="muted">These are the chances if the player starts, so check the line-ups first.</p>`;
@@ -259,6 +277,7 @@ function basis() {
   return `<details><summary>What are these chances based on?</summary><div class="small">
     <p>Premier League match stats from this season and last. For each player we take:</p>
     <ul><li>how often they shoot, foul, score or get booked per 90 minutes</li><li>how long they usually play when they start</li><li>what is normal for their position, which counts more for players with few games</li><li>how many shots, fouls and goals this opponent usually allows</li><li>for cards, how strict the referee is</li></ul>
+    <p>When you add more than one pick, we play the match out ${GAMES.toLocaleString("en-GB")} times and count how often they all land together. That matters because a team on top has more shots, wins more corners and is more likely to win. On past matches this came out much closer to what really happened than multiplying the chances.</p>
     ${c ? `<h3>Does it work?</h3><p>We replayed past games using only what was known beforehand, then compared our chance for each player with what happened.</p>${tbl("Booked", c.yel)}${tbl("Scored", c.goals)}<p>Shots and fouls cannot be checked game by game yet. We have started recording them, so that will come.</p>` : ""}</div></details>`;
 }
 function cell(box, team, pos) {
@@ -277,6 +296,90 @@ function matchups(f) {
     }
   }
   return out.length ? `<h2>Booking match-ups</h2><div class="card"><ul class="why" style="margin:0">${out.sort((x, y) => y[0] - x[0]).slice(0, 3).map((x) => `<li>${esc(x[1])}</li>`).join("")}</ul></div>` : "";
+}
+
+/* ---------- playing the match out ---------- */
+// The same sums as tips/together.py, done here for whatever picks are tapped. Keep the two in step.
+const PLAYED = ["goals", "sot", "shots", "corners", "cards", "fouls"], GAMES = 40000;
+function random(seed) { // the same numbers every time, so a chance never flickers
+  return () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function upTo(mean, spread) { // chance of k or fewer
+  const r = mean / (spread - 1), even = spread <= 1.02, out = [];
+  let p = even ? Math.exp(-mean) : (1 / spread) ** r, sum = 0;
+  for (let k = 1; k <= 60; k++) { sum += p; out.push(Math.min(1, sum)); p *= even ? mean / k : ((k - 1 + r) / k) * (1 - 1 / spread); }
+  return out;
+}
+function cuts(chances) { // points on a bell curve at which the count goes up by one
+  const out = [];
+  let x = -6, area = 0;
+  for (const c of chances) { while (area < c && x < 6) { area += Math.exp(-x * x / 2) * 0.001 / 2.5066282746; x += 0.001; } out.push(x); }
+  return out;
+}
+let played = null;
+function playOut(f) {
+  if (played?.f === f) return played;
+  const { spread, low } = D.pl.link, rand = random(1), z = new Float64Array(12), n = { h: {}, a: {} }, steps = [];
+  for (const [i, w] of ["h", "a"].entries()) for (const [j, s] of PLAYED.entries()) { n[w][s] = new Uint8Array(GAMES); steps.push([n[w][s], cuts(upTo(f.bb.exp[s][i], spread[j]))]); }
+  for (let g = 0; g < GAMES; g++) {
+    for (let i = 0; i < 12; i += 2) { const r = Math.sqrt(-2 * Math.log(1 - rand())), t = 2 * Math.PI * rand(); z[i] = r * Math.cos(t); z[i + 1] = r * Math.sin(t); }
+    for (let i = 0; i < 12; i++) { let x = 0, k = 0; for (let j = 0; j <= i; j++) x += low[i][j] * z[j]; const [to, at] = steps[i]; while (k < 59 && x > at[k]) k++; to[g] = k; }
+  }
+  const avg = (a) => a.reduce((x, y) => x + y, 0) / GAMES;
+  for (const [w, o] of ["ha", "ah"]) {
+    n[w].saved = n[o].saves = n[w].sot.map((x, g) => Math.max(0, x - n[w].goals[g])); // on target, but kept out
+    n[w].fouled = n[o].fouls;
+    n[w].off = n[w].shots.map((x, g) => Math.max(0, x - n[w].goals[g] - n[w].saved[g]));
+  }
+  for (const w of "ha") n[w].avg = Object.fromEntries(["goals", "saved", "off", "fouls", "cards", "fouled"].map((s) => [s, Math.max(avg(n[w][s]), 1e-9)]));
+  return (played = { f, n });
+}
+// The chance of every pick landing: the separate chances, times how much they help each other.
+function together(f, ls) {
+  if (ls.length < 2) return product(ls.map((l) => l.p));
+  const { n } = playOut(f), rand = random(2), booked = D.pl.link.booked, sides = { h: [], a: [] }, got = {};
+  const picks = ls.map((l) => { const [k, who, x] = l.k.split("|"); return { k, who, x: +x }; });
+  for (const { k, who } of picks) {
+    if (k === "res" || TEAM_BETS[k] || got[who]) continue;
+    const r = f.bb.players.find((p) => p.id === who), A = n[r.side].avg, mu = Object.fromEntries(Object.keys(STATS).map((s) => [s, expects(r, s)]));
+    const c = upTo(mu.fouls, 1), usually = booked.reduce((t, b, i) => t + b * ((i < booked.length - 1 ? c[i] : 1) - (i ? c[i - 1] : 0)), 0);
+    got[who] = { goals: 0, sot: 0, shots: 0, fouls: 0, fouled: 0, yel: 0 };
+    sides[r.side].push({ got: got[who], usually, goals: mu.goals / A.goals, saved: Math.max(0, mu.sot - mu.goals) / A.saved, off: Math.max(0, mu.shots - mu.sot) / A.off, fouls: mu.fouls / A.fouls, fouled: mu.fouled / A.fouled, cards: mu.yel / A.cards });
+  }
+  const hand = (w, g, ps, s, to) => { // one shot, foul or card at a time
+    for (let i = n[w][s][g]; i > 0; i--) {
+      let u = rand();
+      for (const p of ps) { u -= s === "cards" ? p.cards * booked[Math.min(p.got.fouls, booked.length - 1)] / p.usually : p[s]; if (u < 0) { for (const t of to) p.got[t]++; break; } }
+    }
+  };
+  const lands = ({ k, who, x }, g) => {
+    const s = k === "res" ? "goals" : TEAM_BETS[k];
+    if (!s) return got[who][k] >= x;
+    const h = n.h[s][g], a = n.a[s][g];
+    if (k === "res") return { H: h > a, D: h === a, A: h < a, HD: h >= a, DA: h <= a, O1: h + a > 1, O: h + a > 2, O3: h + a > 3, U: h + a < 3, B: h > 0 && a > 0 }[who];
+    if (k === "most") return { h: h > a, a: a > h, d: h === a }[who];
+    return { t: h + a, h, a }[who] >= x;
+  };
+  const alone = picks.map(() => 0);
+  let all = 0;
+  for (let g = 0; g < GAMES; g++) {
+    for (const w of "ha") {
+      const ps = sides[w];
+      if (!ps.length) continue;
+      for (const p of ps) for (const s in p.got) p.got[s] = 0;
+      hand(w, g, ps, "goals", ["goals", "sot", "shots"]);
+      hand(w, g, ps, "saved", ["sot", "shots"]);
+      hand(w, g, ps, "off", ["shots"]);
+      hand(w, g, ps, "fouls", ["fouls"]);
+      hand(w, g, ps, "cards", ["yel"]);
+      hand(w, g, ps, "fouled", ["fouled"]);
+    }
+    let ok = 1;
+    for (let i = 0; i < picks.length; i++) { if (lands(picks[i], g)) alone[i]++; else ok = 0; }
+    all += ok;
+  }
+  const ps = ls.map((l) => l.p);
+  return Math.min(...ps, product(ps) * ((all || 0.5) / GAMES) / product(alone.map((x) => Math.max(x, 1) / GAMES)));
 }
 
 /* ---------- stats ---------- */
@@ -415,12 +518,17 @@ function check() {
 function accaLegs() { return S.acca.map((l) => ({ ...l, f: fxById[l.id] })).filter((l) => l.f && l.f.odds[l.s] && new Date(l.f.ko) > Date.now()); }
 function bbLegs() { const f = fxById[S.bb.fx]; return f?.bb && new Date(f.ko) > Date.now() ? S.bb.legs.map((k) => ({ k, ...legInfo(f, k) })).filter((l) => l.label) : []; }
 const product = (xs) => xs.reduce((a, b) => a * b, 1);
+const fine = (p) => (p >= 0.1 ? pct(p) : p >= 0.001 ? `${(p * 100).toFixed(1)}%` : "under 0.1%");
+function bbChance(ls) {
+  const f = fxById[S.bb.fx], same = (b) => b.legs.length === ls.length && b.legs.every((l) => S.bb.legs.includes(l.key));
+  return (!S.sub && f.bb.ready.find(same)?.p) || together(f, ls); // a ready-made bet keeps the chance it was shown with
+}
 function drawSlip() {
   const b = $("#slip");
   if (S.tab === "build") {
     const ls = bbLegs();
     b.hidden = !ls.length;
-    b.innerHTML = `<span>${ls.length} in your bet</span><span>${pct(product(ls.map((l) => l.p)))} chance</span>`;
+    b.innerHTML = `<span>${ls.length} in your bet</span><span>${ls.length ? fine(bbChance(ls)) : ""} chance</span>`;
   } else {
     const ls = accaLegs();
     b.hidden = !["accas", "best"].includes(S.tab) || !ls.length;
@@ -434,11 +542,11 @@ function accaSheet() {
     ${ls.length ? verdict(p, d, "Prices are the market average, so check Sky Bet's before you bet.") : ""}`;
 }
 function bbSheet() {
-  const ls = bbLegs(), f = fxById[S.bb.fx], p = product(ls.map((l) => l.p));
+  const ls = bbLegs(), f = fxById[S.bb.fx], p = ls.length ? bbChance(ls) : 1, apart = product(ls.map((l) => l.p)), tied = p / apart;
   return `<div class="row sp"><h2 style="margin:10px 0">Your bet</h2><button class="ghost" data-act="close">Close</button></div><p class="muted">${f ? esc(game(f)) : ""}</p>
-    ${ls.map((l) => `<div class="row sp card"><div><h3>${esc(l.label)}</h3><div class="muted">${pct(l.p)} chance</div></div><button class="ghost" data-act="leg" data-key="${esc(l.k)}">Remove</button></div>`).join("") || "<p>Nothing picked yet.</p>"}
-    ${ls.length ? `<p class="big" style="margin:16px 0 0">${pct(p)} chance</p><p class="small" style="margin:2px 0">${p >= 0.5 ? "More likely than not" : `Lands about 1 time in ${Math.round(1 / p).toLocaleString("en-GB")}`}</p>
-      ${ls.length > 1 ? `<p class="muted">This treats each pick as separate. Picks that go together, such as two players from the same side having shots, are a bit likelier than this.</p>` : ""}` : ""}`;
+    ${ls.map((l) => `<div class="row sp card"><div><h3>${esc(l.label)}</h3><div class="muted">${pct(l.p)} chance${l.sub ? " with Super Sub" : ""}</div></div><button class="ghost" data-act="leg" data-key="${esc(l.k)}">Remove</button></div>`).join("") || "<p>Nothing picked yet.</p>"}
+    ${ls.length ? `<p class="big" style="margin:16px 0 0">${fine(p)} chance</p><p class="small" style="margin:2px 0">${p >= 0.5 ? "More likely than not." : `Lands about 1 time in ${Math.round(1 / p).toLocaleString("en-GB")}.`} Fair odds <b>${price(1 / p)}</b>, so anything shorter is poor value.</p>
+      ${ls.length > 1 ? `<p class="muted">${tied > 1.1 ? `These picks help each other, so they land together more often than multiplying them would say (${fine(apart)}).` : tied < 0.9 ? `These picks work against each other, so they land together less often than multiplying them would say (${fine(apart)}).` : "These picks have little effect on each other."}${p < 0.02 ? " The chance of a long shot like this is only a rough guide." : ""}</p>` : ""}` : ""}`;
 }
 
 /* ---------- shell ---------- */
@@ -478,6 +586,7 @@ const ACT = {
   game(b) { openSheet("game", gameSheet(fxById[b.dataset.id])); },
   close() { $("#sheet").close(); },
   everyone() { S.everyone = !S.everyone; draw(); },
+  supersub() { S.sub = !S.sub; store.set("supersub", S.sub); draw(); },
   ready(b) {
     const f = fxById[b.dataset.id];
     S.bb = { fx: f.id, legs: f.bb.ready[+b.dataset.i].legs.map((l) => l.key) };

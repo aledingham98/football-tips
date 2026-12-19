@@ -13,6 +13,8 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
+from tips import together
+
 ROOT = Path("history")
 COUNTS = ("mins", "shots", "sot", "goals", "assists", "fouls", "fouled", "tackles", "yel", "red")
 SELS = "HDAOU"
@@ -150,16 +152,16 @@ def movement(past: list[dict], now: dt.datetime) -> dict[str, dict]:
 
 # ---------- predictions ----------
 
-_PLAYER_LEGS = (("shots", 1), ("shots", 2), ("sot", 1), ("fouls", 1), ("goals", 1), ("yel", 1))
+_PLAYER_LEGS = (("shots", 1), ("shots", 2), ("sot", 1), ("fouls", 1), ("fouled", 1), ("fouled", 2), ("goals", 1), ("yel", 1))
+_TEAM_LEGS = (("corners", {"t": 10, "h": 5, "a": 5}), ("cards", {"t": 4, "h": 2, "a": 2}), ("tshots", {"h": 12, "a": 12}),
+              ("tsot", {"h": 4, "a": 4}), ("saves", {"h": 3, "a": 3}), ("most", {"h": 1, "a": 1}))
 
 
 def _legs(fx: dict) -> dict[str, float]:
     bb = fx.get("bb")
     if not bb:
         return {}
-    out = {f"{s}|{who}|{k}": bb["curve"][s][who][k]
-           for s, ks in (("corners", {"t": 10, "h": 5, "a": 5}), ("cards", {"t": 4, "h": 2, "a": 2}))
-           for who, k in ks.items()}
+    out = {f"{s}|{who}|{k}": bb["curve"][s][who][k] for s, ks in _TEAM_LEGS for who, k in ks.items()}
     out.update({f"{k}|{r['id']}|{n}": r[k][n - 1] for r in bb["players"] for k, n in _PLAYER_LEGS})
     return out
 
@@ -217,9 +219,8 @@ def _mark(q: dict, r: dict, m: dict | None, players: dict[str, dict]) -> dict:
             return res[who]
         if m is None:
             return None
-        if k in ("corners", "cards"):
-            x, y = m["home"][k], m["away"][k]
-            return {"t": x + y, "h": x, "a": y}[who] >= int(n)
+        if k in together.TEAM_BETS:
+            return together.landed(m, key)
         side = next((m[v] for v in ("home", "away") if who in m[v]["pos"]), None)
         if side is None:
             return None  # our chances assume a start, so substitutes are not marked
@@ -238,7 +239,8 @@ def _mark(q: dict, r: dict, m: dict | None, players: dict[str, dict]) -> dict:
 
 
 GROUPS = {"result": "Match result", "goals": "Goals and both to score", "corners": "Corners", "cards": "Cards",
-          "shots": "Player shots", "sot": "Player shots on target", "fouls": "Player fouls",
+          "most": "Most corners", "tshots": "Team shots", "tsot": "Team shots on target", "saves": "Keeper saves",
+          "shots": "Player shots", "sot": "Player shots on target", "fouls": "Player fouls", "fouled": "Player fouls won",
           "goal": "Player to score", "yel": "Player booked"}
 
 

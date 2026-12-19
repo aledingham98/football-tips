@@ -29,7 +29,7 @@ def game_stats(pid: str, mid: str) -> dict[str, int]:
     rng = random.Random(f"{pid}-{mid}")
     shots = rng.choice([0, 0, 1, 1, 2, 3])
     return {**dict.fromkeys(history.COUNTS, 0), "mins": 90, "shots": shots, "sot": rng.randint(0, shots),
-            "fouls": rng.choice([0, 1, 1, 2])}
+            "fouls": rng.choice([0, 1, 1, 2]), "fouled": rng.choice([0, 1, 1, 3])}
 
 
 def replay(ms: list[dict], season: int, root: Path, days: int = 45) -> list[dict]:
