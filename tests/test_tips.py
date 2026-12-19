@@ -138,6 +138,33 @@ def test_shots_make_the_ratings_better():
     assert loss[0.7] < loss[0.0]
 
 
+def test_ratings_find_rest_red_card_and_home_effects():
+    """Build results where each effect is known, and check that the ratings recover it."""
+    import numpy as np
+    rng, clubs = np.random.default_rng(5), [f"T{i}" for i in range(20)]
+    rows, start = [], dt.datetime(2024, 8, 1, 15, tzinfo=dt.UTC)
+    for i in range(3000):
+        h, a = rng.choice(20, 2, replace=False)
+        rest, hr, ar = float(rng.integers(-4, 5)), int(rng.random() < 0.1), int(rng.random() < 0.1)
+        lift = 0.05 * rest + 0.4 * (ar - hr) + (0.35 if h == 0 else 0)
+        rows.append({"lg": "E0", "ko": start + dt.timedelta(hours=6 * i), "h": clubs[h], "a": clubs[a], "rest": rest,
+                     "hr": hr, "ar": ar, "hg": int(rng.poisson(1.5 * math.exp(lift))), "ag": int(rng.poisson(1.2 * math.exp(-lift)))})
+    asof = rows[-1]["ko"] + dt.timedelta(days=1)
+    rt = model.Ratings(rows, asof, {}, mix=0, half_life=5000, rest=True, reds=True, home_ridge=10)
+    assert rt.rest == pytest.approx(0.05, abs=0.01) and rt.red == pytest.approx(0.4, abs=0.08)
+    assert int(np.argmax(rt.own)) == rt.teams["T0"] and rt.own[rt.teams["T0"]] > 0.15
+    tired, fresh = rt.predict("T1", "T2", -4)["H"], rt.predict("T1", "T2", 4)["H"]
+    assert fresh > tired + 0.05
+
+
+def test_rest_is_counted_from_each_sides_last_match():
+    day = lambda d: dt.datetime(2026, 9, 1, 15, tzinfo=dt.UTC) + dt.timedelta(days=d)
+    g = [{"h": "A", "a": "B", "ko": day(0)}, {"h": "C", "a": "D", "ko": day(3)}, {"h": "C", "a": "A", "ko": day(6)},
+         {"h": "B", "a": "C", "ko": day(40)}, {"h": "B", "a": "D", "ko": day(41)}]
+    model.mark_rest(g[::-1])
+    assert [x["rest"] for x in g] == [0, 0, -3, 0, -6]
+
+
 def test_backtest_reports_honestly_when_prices_are_right():
     rows, _ = fake_results(NOW, 2026, [], [])  # prices here come from the true strengths
     t = model.backtest(rows, NOW, seasons=1)

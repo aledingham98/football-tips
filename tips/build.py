@@ -146,13 +146,13 @@ def clashes(s: str, others) -> bool:
 def assess(fx: dict, rt: model.Ratings, recent: dict, h2h: list[dict]) -> None:
     """Our chances for a match, the market's, and the bets worth suggesting."""
     avg = {s: o["avg"] for s, o in fx["odds"].items()}
-    ours, mk = rt.predict(fx["h"], fx["a"]), model.market_view(avg, rt, fx["h"], fx["a"])
+    ours, mk = rt.predict(fx["h"], fx["a"], fx["rest"]), model.market_view(avg, rt, fx["h"], fx["a"])
     for x in (ours, mk):
         if x:
             x["HD"], x["DA"] = x["H"] + x["D"], x["A"] + x["D"]
     fx["p"] = {s: round(v, 4) for s, v in ours.items()}
     fx["mk"] = {s: round(v, 4) for s, v in mk.items()}
-    fx["goals"] = [round(g, 2) for g in rt.goals(fx["h"], fx["a"])]
+    fx["goals"] = [round(g, 2) for g in rt.goals(fx["h"], fx["a"], fx["rest"])]
     fx["tips"] = sorted(
         ({"s": s, "edge": round(ours[s] * avg[s] - 1, 4), "why": reasons(s, fx, recent, h2h)}
          for s in avg if s in mk and model.is_tip(ours[s], mk[s], avg[s])), key=lambda x: -x["edge"])
@@ -229,6 +229,7 @@ def run(now: dt.datetime, demo: bool = False) -> dict:
         games = history.record_players(players_now, ms, season, playing, root) if ms and players_now else []
     prices = history.record_odds(live, info["refreshed"], now, root)
     tiers = {t: f["lg"] for f in fixtures for t in (f["h"], f["a"])}
+    model.mark_rest([*rows, *fixtures])
     rt = model.Ratings(rows, now, tiers)
     unknown = sorted({t for f in fixtures for t in (f["h"], f["a"])
                       if not any(t in (r["h"], r["a"]) for r in rows[-4000:])})

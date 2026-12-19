@@ -19,6 +19,11 @@ HALF_LIFE = 300.0   # days for a match to lose half its weight
 WINDOW = 365 * 3
 RIDGE = 10.0        # strength of the pull towards the division average
 SHOT_MIX = 0.4      # 0 = rate teams on goals alone, 1 = on shots alone
+REST = False        # allow for one side having had longer to recover
+HOME_RIDGE = None   # give each club its own home advantage, pulled this hard towards the usual one
+REDS = False        # allow for red cards when learning from a result
+SUMMER = 0.0        # extra days of ageing for results from before each summer break
+FORM = 0.0          # extra weight for the last few weeks
 EDGE, MAX_ODDS, MAX_GAP = 0.08, 4.5, 0.06
 GRID = 11
 _FACT = np.array([math.factorial(i) for i in range(GRID)], float)
@@ -28,7 +33,9 @@ DIVS = ("E0", "E1", "E2", "E3")
 
 class Ratings:
     def __init__(self, rows: list[dict], asof: dt.datetime, tiers: dict[str, str], *,
-                 mix: float = SHOT_MIX, half_life: float = HALF_LIFE, ridge: float = RIDGE):
+                 mix: float = SHOT_MIX, half_life: float = HALF_LIFE, ridge: float = RIDGE,
+                 rest: bool = REST, home_ridge: float | None = HOME_RIDGE, reds: bool = REDS,
+                 summer: float = SUMMER, form: float = FORM):
         rows = [r for r in rows if r["ko"] < asof and (asof - r["ko"]).days <= WINDOW]
         self.n = len(rows)
         tier = {}
@@ -43,21 +50,34 @@ class Ratings:
         th = np.array([DIVS.index(tier[r["h"]]) for r in rows])
         ta = np.array([DIVS.index(tier[r["a"]]) for r in rows])
         age = np.array([(asof - r["ko"]).total_seconds() / 86400 for r in rows])
+        if summer:
+            age += summer * (_season(asof) - np.array([_season(r["ko"]) for r in rows]))
         w = 0.5 ** (age / half_life)
+        if form:
+            w *= 1 + form * 0.5 ** (age / 30)
         N = len(rows)
-        X = np.zeros((2 * N, 2 + 2 * L + 2 * T))
+        X = np.zeros((2 * N, 4 + 2 * L + (3 if home_ridge else 2) * T))
         y = np.array([r["hg"] for r in rows] + [r["ag"] for r in rows], float)
         target = (1 - mix) * y + mix * shot_goals(rows, y) if mix else y
         k = np.arange(N)
         X[:, 0] = 1
         X[k, 1] = 1
-        A, D, TA, TD = 2, 2 + L, 2 + 2 * L, 2 + 2 * L + T
+        A, D, TA, TD, HT = 4, 4 + L, 4 + 2 * L, 4 + 2 * L + T, 4 + 2 * L + 2 * T
         X[k, A + th] = 1; X[k, D + ta] = -1; X[k, TA + h] = 1; X[k, TD + a] = -1
         X[N + k, A + ta] = 1; X[N + k, D + th] = -1; X[N + k, TA + a] = 1; X[N + k, TD + h] = -1
+        # Each of these helps one side exactly as much as it hurts the other.
+        for col, on, x in ((2, rest, [r.get("rest") or 0 for r in rows]),
+                           (3, reds, [(r.get("ar") or 0) - (r.get("hr") or 0) for r in rows])):
+            if on:
+                X[:N, col], X[N:, col] = x, np.negative(x)
+        if home_ridge:
+            X[k, HT + h], X[N + k, HT + h] = 1, -1
         W = np.concatenate([w, w])
         pen = np.full(X.shape[1], ridge)
         pen[0] = pen[1] = 1e-6
-        pen[A:TA] = 1.0
+        pen[2:TA] = 1.0
+        if home_ridge:
+            pen[HT:] = home_ridge
         b = np.zeros(X.shape[1])
         b[0] = math.log(max(0.2, (W @ target) / W.sum()))
         for _ in range(12):
@@ -72,14 +92,16 @@ class Ratings:
         tix = np.array([DIVS.index(tier[t]) for t in sorted(tier)])
         self.att = b[A + tix] + b[TA:TA + T]
         self.dfn = b[D + tix] + b[TD:TD + T]
-        self.rho = self._rho(h, a, y[:N], y[N:], w)
+        self.rest, self.red = b[2], b[3]
+        self.own = b[HT:] if home_ridge else np.zeros(T)
+        mu = np.exp(X @ b)
+        self.rho = self._rho(mu[:N], mu[N:], y[:N], y[N:], w)
 
-    def _rho(self, h, a, hg, ag, w) -> float:
-        lh = np.exp(self.mu0 + self.home + self.att[h] - self.dfn[a])
-        la = np.exp(self.mu0 + self.att[a] - self.dfn[h])
+    @staticmethod
+    def _rho(lh, la, hg, ag, w) -> float:
         best, rho = -np.inf, 0.0
         for r in np.linspace(-0.15, 0.05, 21):
-            t = np.ones(len(h))
+            t = np.ones(len(lh))
             t = np.where((hg == 0) & (ag == 0), 1 - lh * la * r, t)
             t = np.where((hg == 0) & (ag == 1), 1 + lh * r, t)
             t = np.where((hg == 1) & (ag == 0), 1 + la * r, t)
@@ -89,13 +111,33 @@ class Ratings:
                 best, rho = ll, float(r)
         return rho
 
-    def goals(self, home: str, away: str) -> tuple[float, float]:
+    def goals(self, home: str, away: str, rest: float = 0.0) -> tuple[float, float]:
+        """Expected goals for each side; ``rest`` is the home side's extra days of recovery."""
         h, a = self.teams[home], self.teams[away]
-        return (math.exp(self.mu0 + self.home + self.att[h] - self.dfn[a]),
-                math.exp(self.mu0 + self.att[a] - self.dfn[h]))
+        lift = self.own[h] + self.rest * rest
+        return (math.exp(self.mu0 + self.home + self.att[h] - self.dfn[a] + lift),
+                math.exp(self.mu0 + self.att[a] - self.dfn[h] - lift))
 
-    def predict(self, home: str, away: str) -> dict[str, float]:
-        return markets(*self.goals(home, away), self.rho)
+    def predict(self, home: str, away: str, rest: float = 0.0) -> dict[str, float]:
+        return markets(*self.goals(home, away, rest), self.rho)
+
+
+def _season(when: dt.datetime) -> int:
+    return when.year if when.month >= 7 else when.year - 1
+
+
+def mark_rest(games: list[dict]) -> None:
+    """Note how many more days the home side has had since its last league match.
+
+    Between 2 and 8 days: beyond a week, extra rest is not expected to matter. Cup and European
+    matches are not in the data.
+    """
+    last: dict[str, dt.datetime] = {}
+    for g in sorted(games, key=lambda g: g["ko"]):
+        days = [min(max((g["ko"] - last[t]).total_seconds() / 86400, 2), 8) if t in last else 8
+                for t in (g["h"], g["a"])]
+        g["rest"] = round(days[0] - days[1], 2)
+        last[g["h"]] = last[g["a"]] = g["ko"]
 
 
 def shot_goals(rows: list[dict], goals: np.ndarray) -> np.ndarray:
@@ -210,6 +252,7 @@ class Tally:
 
 def walk(rows: list[dict], seasons: set[int], **settings):
     """Yield (match, our chances, the market's chances), week by week, using only earlier results."""
+    mark_rest(rows)
     weeks: dict[dt.date, list[dict]] = {}
     for r in rows:
         if r["season"] in seasons and len(fair(r["avg"])) >= 3:
@@ -221,7 +264,7 @@ def walk(rows: list[dict], seasons: set[int], **settings):
             continue
         rt = Ratings(rows, asof, {t: g["lg"] for g in games for t in (g["h"], g["a"])}, **settings)
         for g in games:
-            yield g, rt.predict(g["h"], g["a"]), fair(g["avg"])
+            yield g, rt.predict(g["h"], g["a"], g["rest"]), fair(g["avg"])
 
 
 def outcome(g: dict) -> dict[str, bool]:
