@@ -1,0 +1,10 @@
+{
+  "params": {
+    "half_life": 730.0,
+    "shots_weight": 0.25,
+    "ridge": 1.0,
+    "window_days": 760,
+    "draw_fit": true
+  },
+  "alpha": 0.0
+}
