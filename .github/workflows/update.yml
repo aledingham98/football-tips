@@ -2,7 +2,8 @@ name: Update predictions
 
 on:
   schedule:
-    - cron: "41 7 * * *"     # every morning, UTC
+    - cron: "41 7 * * *"     # morning and evening, UTC
+    - cron: "41 18 * * *"
   push:
     branches: [main]
     paths-ignore: ["web/data/**", "model_settings.json"]

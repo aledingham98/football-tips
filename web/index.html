@@ -175,13 +175,13 @@ tr.hl td{background:var(--soft)}
 <main class="wrap">
 
 <section id="v-fixtures">
-  <div class="head"><div><h2>Fixtures</h2><p>The model's chances against bookmaker prices. Tap a price to add it to your acca.</p></div></div>
+  <div class="head"><div><h2>Fixtures</h2><p>Chances against bookmaker prices. Tap a price to add it to your acca.</p></div></div>
   <div class="g2">
     <div>
       <div class="tools" id="lgs" role="group" aria-label="League"></div>
       <div class="tools">
         <label class="inl" for="sort">Sort<select id="sort"><option value="ko">By date and kick-off</option><option value="edge">Biggest edge first</option></select></label>
-        <label class="inl" for="view">Chances<select id="view"><option value="blend">Model blended with market</option><option value="model">Model only</option></select></label>
+        <label class="inl" for="view">Chances<select id="view"><option value="blend" id="opt-blend">Tested best mix</option><option value="model">Model only</option></select></label>
         <label class="inl" for="book">Price<select id="book"><option value="max">Best price</option><option value="b365">Bet365</option><option value="avg">Market average</option></select></label>
       </div>
       <div class="key"><span><i class="sw-h"></i>Home</span><span><i class="sw-d"></i>Draw</span><span><i class="sw-a"></i>Away</span><span><i class="sw-v"></i>Price beats our chance by 2% or more</span></div>
@@ -324,24 +324,25 @@ const rModel=()=>{
   if(!R){$('#report').innerHTML='<div class="card"><p class="empty">No backtest yet. Run <code>python -m matchday backtest</code> to test the model on past seasons.</p></div>';return}
   const ll=R.logloss,base=ll.base_rates,sk=x=>(base-x)/base;
   const blendLL=R.blends[String(R.alpha)];
-  const items=[['Guessing from home/draw/away rates',base],['Model only',ll.model,1],[`Model blended, ${Math.round(R.alpha*100)}% model`,blendLL,1],['Bookmakers, a few days before',ll.market_open],['Bookmakers at kick-off',ll.market_close]];
+  const items=[['Guessing from home/draw/away rates',base],['Model only',ll.model,1],...(R.alpha>0&&R.alpha<1?[[`Model blended, ${Math.round(R.alpha*100)}% model`,blendLL,1]]:[]),['Bookmakers, a few days before',ll.market_open],['Bookmakers at kick-off',ll.market_close]];
+  const blendName=R.alpha<=0?'Consensus':'Blended';
   const mx=Math.max(...items.map(x=>sk(x[1])));
   const beat=ll.model<ll.market_open,bbeat=blendLL<ll.market_open;
-  const realistic=R.betting.filter(b=>b.price==='b365'&&b.n);
+  const realistic=R.betting.filter(b=>b.price==='b365'&&b.n>=100);
   const bestClv=realistic.length?realistic.reduce((a,b)=>b.clv>a.clv?b:a):null;
-  const finding=beat?'The model is more accurate than the bookmakers. Rare, so treat it with suspicion.':bbeat?'On its own the model trails the bookmakers. Blended with their prices, it adds a little.':'The model trails the bookmakers, even when blended with their prices.';
-  const row=b=>`<tr${b.price==='b365'&&b.threshold===.05?' class="hl"':''}><td>${b.strategy==='model'?'Model only':'Blended'}</td><td>${b.price==='max'?'Best price':'Bet365'}</td><td class="r">${pct(b.threshold)}</td><td class="r">${(b.n||0).toLocaleString('en-GB')}</td><td class="r">${b.n?pct(b.hit):'–'}</td><td class="r">${b.n?b.avg_odds.toFixed(2):'–'}</td><td class="r ${b.n?(b.roi>=0?'pos':'negv'):''}">${b.n?sg(b.roi):'–'}</td><td class="r">${b.n?'±'+(2*b.roi_se*100).toFixed(1)+'%':''}</td><td class="r ${b.n?(b.clv>=0?'pos':'negv'):''}">${b.n?sg(b.clv):'–'}</td></tr>`;
+  const finding=R.alpha<=0&&!beat?"The model doesn't beat the bookmakers yet. Prices well above their consensus are the better signal.":beat?'The model is more accurate than the bookmakers. Rare, so treat it with suspicion.':bbeat?'On its own the model trails the bookmakers. Blended with their prices, it adds a little.':'The model trails the bookmakers, even when blended with their prices.';
+  const row=b=>`<tr${b.price==='b365'&&b.threshold===.05?' class="hl"':''}><td>${b.strategy==='model'?'Model only':blendName}</td><td>${b.price==='max'?'Best price':'Bet365'}</td><td class="r">${pct(b.threshold)}</td><td class="r">${(b.n||0).toLocaleString('en-GB')}</td><td class="r">${b.n?pct(b.hit):'–'}</td><td class="r">${b.n?b.avg_odds.toFixed(2):'–'}</td><td class="r ${b.n?(b.roi>=0?'pos':'negv'):''}">${b.n?sg(b.roi):'–'}</td><td class="r">${b.n?'±'+(2*b.roi_se*100).toFixed(1)+'%':''}</td><td class="r ${b.n?(b.clv>=0?'pos':'negv'):''}">${b.n?sg(b.clv):'–'}</td></tr>`;
   $('#report').innerHTML=`<div class="card"><p class="sm mut" style="margin:0">${R.matches.toLocaleString('en-GB')} matches, ${day(R.from)} ${R.from.slice(0,4)} to ${day(R.to)} ${R.to.slice(0,4)}</p><p class="finding">${finding}</p>
   <h3>Accuracy</h3><p class="sm mut">Improvement in log loss over guessing from how often home wins, draws and away wins happen. Longer is better. The bookmakers' prices are the bar to beat.</p>
   ${items.map(([n,v,me])=>`<div class="sk${me?' me':''}"><span>${esc(n)}</span><div class="tr"><i style="width:${Math.max(0,sk(v))/mx*100}%"></i></div><b>${(sk(v)*100).toFixed(2)}%</b></div>`).join('')}</div>
   <div class="gh" style="margin-top:20px">
   <div class="card"><h3>Calibration</h3><p class="sm mut">When the model gives a result a chance in each band, how often it happened. The bars should match.</p><div class="key"><span><i class="sw-d"></i>Model said</span><span><i class="sw-h"></i>Happened</span></div>
   ${R.calibration.map(c=>`<div class="cal"><span>${esc(c.bin)}</span><div class="tr"><i class="p" style="width:${c.pred*100}%"></i><i class="a" style="width:${c.actual*100}%"></i></div><b>${pct1(c.pred)} → ${pct1(c.actual)}</b></div>`).join('')}</div>
-  <div class="card"><h3>By league</h3><table class="stack"><thead><tr><th>League</th><th class="r">Matches</th><th class="r">Model v market</th><th class="r">Draws, model</th><th class="r">Draws, actual</th></tr></thead><tbody>${Object.entries(R.by_div).map(([d,r])=>`<tr><td>${LG[d]}</td><td class="r">${r.n.toLocaleString('en-GB')}</td><td class="r ${r.blend<=r.market_open?'pos':'negv'}">${r.blend<=r.market_open?'Blend ahead':'Market ahead'}</td><td class="r">${pct1(r.model_draw)}</td><td class="r">${pct1(r.draw_rate)}</td></tr>`).join('')}</tbody></table>
-  <p class="sm mut" style="margin:10px 0 0">"Blend ahead" means the blended chances were more accurate than the bookmakers' prices a few days before the match.</p></div></div>
-  <div class="card" style="margin-top:20px"><h3>If you had bet every edge</h3><p class="sm mut">£1 on the outcome with the biggest edge in each match, when the edge cleared the threshold. "Best price" is the top price across bookmakers when the data was collected, which you often could not get, so its results flatter the model. Bet365 is closer to real life.</p>
+  <div class="card"><h3>By league</h3><table class="stack"><thead><tr><th>League</th><th class="r">Matches</th><th class="r">Model v market</th><th class="r">Draws, model</th><th class="r">Draws, actual</th></tr></thead><tbody>${Object.entries(R.by_div).map(([d,r])=>`<tr><td>${LG[d]}</td><td class="r">${r.n.toLocaleString('en-GB')}</td><td class="r ${r.model<=r.market_open?'pos':'negv'}">${r.model<=r.market_open?'Model ahead':'Market ahead'}</td><td class="r">${pct1(r.model_draw)}</td><td class="r">${pct1(r.draw_rate)}</td></tr>`).join('')}</tbody></table>
+  <p class="sm mut" style="margin:10px 0 0">Whether the model alone or the bookmakers' prices a few days before were more accurate.</p></div></div>
+  <div class="card" style="margin-top:20px"><h3>If you had bet every edge</h3><p class="sm mut">£1 on the outcome with the biggest edge in each match, when the edge cleared the threshold.${R.alpha<=0?' "Consensus" means the chances were the bookmakers\' average price, so an edge is a price well above it.':''} "Best price" is the top price across bookmakers when the data was collected, which you often could not get, so its results flatter the model. Bet365 is closer to real life.</p>
   <div class="scroll"><table class="stack"><thead><tr><th>Chances</th><th>Price</th><th class="r">Min edge</th><th class="r">Bets</th><th class="r">Won</th><th class="r">Avg odds</th><th class="r">Return</th><th class="r">Range</th><th class="r">Beat close</th></tr></thead><tbody>${R.betting.map(row).join('')}</tbody></table></div>
-  <p class="sm" style="margin:12px 0 0"><b>How to read it.</b> Return swings a lot by luck: the range shows roughly where the true figure lies. "Beat close" is how much better your price was than the fair price at kick-off; it needs far fewer bets to trust. ${bestClv?`At Bet365 prices, the best setting beat the close by ${sg(bestClv.clv)} (${bestClv.strategy==='model'?'model only':'blended'}, edges over ${pct(bestClv.threshold)}).`:''}</p></div>
+  <p class="sm" style="margin:12px 0 0"><b>How to read it.</b> Return swings a lot by luck: the range shows roughly where the true figure lies. "Beat close" is how much better your price was than the fair price at kick-off; it needs far fewer bets to trust. ${bestClv?`At Bet365 prices, the best setting beat the close by ${sg(bestClv.clv)} (${bestClv.strategy==='model'?'model only':blendName.toLowerCase()}, edges over ${pct(bestClv.threshold)}, ${bestClv.n.toLocaleString('en-GB')} bets).`:''}</p></div>
   <p class="sm mut" style="margin-top:14px">Settings chosen on ${esc(R.settings.tuned_on[0])} to ${esc(R.settings.tuned_on[1])}, before the test period: shots on target make up ${pct(R.settings.shots_weight)} of each team's goals figure, and a match's weight halves every ${R.settings.half_life} days.</p>`;
 };
 
@@ -354,7 +355,9 @@ const rTables=()=>{
 const VIEWS=['fixtures','acca','model','tables'];
 const show=()=>{const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'fixtures';VIEWS.forEach(x=>{$('#v-'+x).hidden=x!==v});document.querySelectorAll('.tabs a').forEach(a=>a.dataset.v===v?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'))};
 const render=()=>{document.querySelectorAll('[data-fmt]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.fmt===S.fmt));if(!D)return;
-  $('#status').textContent=`${FX.length} upcoming matches from football-data.co.uk. `+(alpha()<1?`Chances blend ${Math.round(alpha()*100)}% model with ${Math.round((1-alpha())*100)}% bookmaker prices, the mix that tested best.`:'Chances are the model alone.');rFix();rAcca();rModel();rTables();save()};
+  const a0=D.alpha??1;
+  $('#opt-blend').textContent=a0<=0?'Bookmaker consensus (tested best)':a0<1?`${Math.round(a0*100)}% model, ${Math.round((1-a0)*100)}% market (tested best)`:'Model (tested best)';
+  $('#status').textContent=`${FX.length} upcoming ${FX.length===1?'match':'matches'} from football-data.co.uk, results to ${day(D.data_to)}. `+(alpha()<=0?"Chances are the bookmakers' consensus, because in testing the model added nothing to it. An edge means a price well above that consensus.":alpha()<1?`Chances blend ${Math.round(alpha()*100)}% model with ${Math.round((1-alpha())*100)}% bookmaker prices, the mix that tested best.`:'Chances are the model alone.');rFix();rAcca();rModel();rTables();save()};
 
 document.addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t)return;const d=t.dataset;
