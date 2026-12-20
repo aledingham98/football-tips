@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Matchday Lab</title>
+<meta name="claude:search" content="A football betting research app for the Premier League and EFL. It lists the coming fixtures with a ratings model's win, draw and loss chances against bookmaker prices, checks accumulators, shows how the model performed on past seasons, and shows league tables with attack and defence ratings. Pitch-green app bar over white screens. Similar to a stats-led form guide or odds comparison site.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#09130e);--card:light-dark(#ffffff,#0f1c15);--soft:light-dark(#f1f5f2,#14241b);
+--ink:light-dark(#0f1512,#e9f0ec);--mut:light-dark(#54605a,#9fb1a7);--line:light-dark(#dce4df,#24372c);--axis:light-dark(#b9c4be,#3e5247);
+--pitch:light-dark(#0c5534,#0a3a24);--stripe:light-dark(#0f603a,#0c4229);
+--acc:light-dark(#c8105a,#ff5c93);--onacc:light-dark(#ffffff,#22020f);
+--home:light-dark(#257de0,#338ced);--away:light-dark(#f47230,#e76624);--draw:light-dark(#c6cec9,#46564d);
+--pos:light-dark(#257de0,#338ced);--neg:light-dark(#ec4647,#eb6263)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:"Barlow Condensed",Barlow,system-ui,sans-serif;font-weight:700;line-height:1.05}
+h2{font-size:34px;margin:0 0 4px}h3{font-size:22px;margin:0 0 10px}h4{font-size:16px;margin:0 0 6px}
+p{margin:0 0 10px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+a{color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(16px,4vw)}
+.scroll{overflow-x:auto}
+.mut{color:var(--mut)}.sm{font-size:14px}
+.bar{position:relative;overflow:hidden;color:#fff;background:repeating-linear-gradient(90deg,var(--pitch) 0 90px,var(--stripe) 90px 180px)}
+.bar svg.chalk{position:absolute;right:-60px;top:-40px;width:260px;height:260px;pointer-events:none}
+.top{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;padding-top:16px}
+.brand{display:flex;align-items:center;gap:10px;font:700 32px/1.05 "Barlow Condensed",sans-serif;margin:0}
+.when{font-size:16px;opacity:.9}
+.fmt{margin-left:auto;display:flex;align-items:center;gap:4px;background:rgba(0,0,0,.25);padding:4px;border-radius:999px;font-size:14px}
+.fmt span{padding:0 6px 0 10px}
+.fmt button{border:0;background:none;color:#fff;border-radius:999px;padding:6px 12px;min-height:36px;font-weight:600}
+.fmt button[aria-pressed=true]{background:#fff;color:#0c5534}
+.tabs{position:relative;display:flex;gap:2px;margin-top:8px}
+.tabs a{flex:none;text-decoration:none;color:#fff;opacity:.82;font-weight:600;padding:12px 14px;min-height:44px;border-bottom:3px solid transparent}
+.tabs a[aria-current=page]{opacity:1;border-color:#fff}
+.note{font-size:14px;color:var(--mut);padding-block:10px;margin:0}
+main{padding-bottom:56px}
+section[hidden]{display:none}
+.head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;margin:8px 0 18px}
+.head p{margin:0;color:var(--mut)}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
+.gh{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+@media(max-width:1000px){.g2{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){.gh{grid-template-columns:minmax(0,1fr)}}
+.stackv{display:grid;gap:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:8px 14px;min-height:44px;font-weight:600;font-size:15px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+select,input{font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:44px}
+label.inl{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--mut)}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--mut);margin-bottom:6px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.sw-h{background:var(--home)}.sw-d{background:var(--draw)}.sw-a{background:var(--away)}.sw-v{background:var(--acc)}
+.dayh{font:700 20px/1.1 "Barlow Condensed",sans-serif;margin:22px 0 2px;padding-bottom:6px;border-bottom:2px solid var(--ink);display:flex;justify-content:space-between;gap:8px}
+.dayh span{font:500 14px Barlow,sans-serif;color:var(--mut);align-self:end}
+.fx{display:grid;grid-template-columns:52px minmax(0,1fr) minmax(0,300px);gap:12px 18px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+@media(max-width:640px){.fx{grid-template-columns:44px minmax(0,1fr)}.fx .odds{grid-column:1/-1}}
+.ko{display:grid;gap:2px;align-self:start;padding-top:2px}
+.ko b{font-size:20px}.ko span{font-size:13px;color:var(--mut);font-weight:600}
+.tm{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:17px;line-height:1.3;margin-bottom:4px}
+.tm b{font-weight:600;margin-right:auto}
+.tm small{font-size:13px;color:var(--mut);font-weight:500}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
+.dot.h{background:var(--home)}.dot.a{background:var(--away)}.dot.d{background:var(--draw)}
+.form{display:inline-flex;gap:3px}
+.form i{font-style:normal;width:22px;height:22px;border-radius:5px;display:grid;place-items:center;font-size:13px;font-weight:700}
+.form i.W{background:var(--ink);color:var(--bg)}.form i.D{background:var(--draw);color:var(--ink)}.form i.L{border:1.5px solid var(--line);color:var(--mut)}
+.fl{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.flag{font-size:13px;background:var(--soft);border-radius:6px;padding:2px 8px}
+.flag.warn{background:none;border:1px solid var(--acc);color:var(--acc)}
+.more{border:0;background:none;font-size:14px;font-weight:700;color:var(--acc);padding:8px 4px;min-height:36px}
+.pw{margin-top:8px}
+.pl{display:flex;gap:2px;font-size:13px;font-weight:700;color:var(--mut)}
+.pl span{text-align:center}
+.pb{display:flex;gap:2px;height:10px}
+.pb i{display:block;border-radius:3px}
+.pb .h{background:var(--home)}.pb .d{background:var(--draw)}.pb .a{background:var(--away)}
+.odds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ob{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:6px 6px 7px;text-align:center;min-height:64px;display:grid;gap:1px;justify-items:center}
+.ob:disabled{opacity:.5;cursor:default}
+.ob .k{font-size:13px;color:var(--mut)}
+.ob .pr{font:700 22px/1 "Barlow Condensed",sans-serif}
+.ob .fv{font-size:13px;color:var(--mut)}
+.ob.val{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.ob[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);box-shadow:none}
+.ob[aria-pressed=true] .k,.ob[aria-pressed=true] .fv{color:inherit;opacity:.8}
+.edge{display:inline-block;font-size:13px;font-weight:700;border-radius:6px;padding:0 6px;white-space:nowrap}
+.edge.v{background:var(--acc);color:var(--onacc)}
+.edge.n{color:var(--mut)}
+.ob[aria-pressed=true] .edge.n{color:inherit}
+.det{grid-column:1/-1;background:var(--soft);border-radius:12px;padding:16px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr);gap:22px}
+@media(max-width:900px){.det{grid-template-columns:minmax(0,1fr)}}
+.det table{font-size:14px}
+.det td,.det th{padding:4px 6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips span{background:var(--card);border-radius:8px;padding:4px 8px;font-size:14px}
+.line{display:grid;grid-template-columns:minmax(0,1fr) 3.4em;gap:8px;font-size:14px;padding:3px 0;border-top:1px solid var(--line)}
+.line:first-of-type{border-top:0}
+.line b{text-align:right;font-variant-numeric:tabular-nums}
+.rows{display:grid}
+.row{display:flex;align-items:center;gap:10px;padding:10px 0;border:0;border-top:1px solid var(--line);text-align:left;background:none;width:100%;min-height:44px}
+.row:first-child{border-top:0}
+.row .grow{flex:1}
+.row small{display:block;color:var(--mut);font-size:13px}
+.big{font:700 26px/1 "Barlow Condensed",sans-serif}
+.leg{display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line);font-size:15px}
+.leg:first-child{border-top:0}
+.leg .grow{flex:1}
+.leg small{display:block;color:var(--mut);font-size:13px}
+.x{border:1px solid var(--line);background:var(--card);border-radius:8px;width:44px;height:44px;flex:none;display:grid;place-items:center;font-size:20px;line-height:1}
+.tot{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.tot div{background:var(--soft);border-radius:10px;padding:10px}
+.tot span{display:block;font-size:13px;color:var(--mut)}
+.tot b{font:700 26px/1.1 "Barlow Condensed",sans-serif}
+.verdict{border-radius:10px;padding:12px 14px;font-size:15px;background:var(--soft)}
+.verdict.good{background:var(--acc);color:var(--onacc)}
+.verdict b{font-size:17px}
+.empty{padding:20px 0;color:var(--mut)}
+.lad{display:grid;gap:6px;margin-top:6px}
+.ld{display:grid;grid-template-columns:9em minmax(0,1fr) 3.4em;gap:10px;align-items:center;font-size:14px}
+.ld .tr{height:16px;background:var(--soft);border-radius:4px;overflow:hidden}
+.ld .tr i{display:block;height:100%;background:var(--home);border-radius:4px}
+.ld b{text-align:right;font-variant-numeric:tabular-nums}
+.wk{font-size:13px;font-weight:700;color:var(--acc)}
+.finding{font:700 clamp(26px,3.6vw,40px)/1.1 "Barlow Condensed",sans-serif;margin:6px 0 12px;max-width:30ch}
+.sk{display:grid;grid-template-columns:11em minmax(0,1fr) 3.6em;gap:10px;align-items:center;padding:6px 0;font-size:15px}
+.sk .tr{height:18px}
+.sk .tr i{display:block;height:100%;border-radius:0 4px 4px 0;background:var(--draw)}
+.sk.me .tr i{background:var(--home)}
+.sk b{text-align:right;font-variant-numeric:tabular-nums}
+.cal{display:grid;grid-template-columns:5em minmax(0,1fr) 7em;gap:4px 10px;align-items:center;font-size:14px;padding:5px 0;border-top:1px solid var(--line)}
+.cal:first-of-type{border-top:0}
+.cal .tr{display:grid;gap:3px}
+.cal .tr i{display:block;height:9px;border-radius:0 3px 3px 0}
+.cal .tr i.p{background:var(--draw)}.cal .tr i.a{background:var(--home)}
+.cal b{font-variant-numeric:tabular-nums;text-align:right;font-weight:500}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mut);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+tr.hl td{background:var(--soft)}
+.pos{color:var(--pos);font-weight:700}.negv{color:var(--neg);font-weight:700}
+#tip{position:fixed;z-index:9;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:5px 8px;border-radius:6px;max-width:260px;display:none}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="bar">
+  <svg class="chalk" viewBox="0 0 260 260" aria-hidden="true"><circle cx="130" cy="130" r="92" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="3"/><line x1="130" y1="0" x2="130" y2="260" stroke="rgba(255,255,255,.2)" stroke-width="3"/><circle cx="130" cy="130" r="5" fill="rgba(255,255,255,.3)"/></svg>
+  <div class="wrap">
+    <div class="top">
+      <h1 class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="13" fill="#fff"/><path d="M15 8l5 3.6-1.9 6h-6.2L10 11.6z" fill="#0c5534"/><path d="M15 8V3M20 11.6l4.6-1.6M18.1 17.6l2.9 4M11.9 17.6L9 21.6M10 11.6L5.4 10" stroke="#0c5534" stroke-width="1.6"/></svg>Matchday Lab</h1>
+      <span class="when" id="when">Premier League and EFL</span>
+      <div class="fmt" role="group" aria-label="Odds format"><span>Odds</span><button id="f-dec" data-fmt="dec">Decimal</button><button id="f-frac" data-fmt="frac">Fractional</button></div>
+    </div>
+    <nav class="tabs scroll" aria-label="Screens">
+      <a href="#fixtures" data-v="fixtures">Fixtures</a>
+      <a href="#acca" data-v="acca">Acca checker</a>
+      <a href="#model" data-v="model">Model check</a>
+      <a href="#tables" data-v="tables">Tables and ratings</a>
+    </nav>
+  </div>
+</header>
+<p class="note wrap" id="status">Loading the latest predictions…</p>
+<main class="wrap">
+
+<section id="v-fixtures">
+  <div class="head"><div><h2>Fixtures</h2><p>The model's chances against bookmaker prices. Tap a price to add it to your acca.</p></div></div>
+  <div class="g2">
+    <div>
+      <div class="tools" id="lgs" role="group" aria-label="League"></div>
+      <div class="tools">
+        <label class="inl" for="sort">Sort<select id="sort"><option value="ko">By date and kick-off</option><option value="edge">Biggest edge first</option></select></label>
+        <label class="inl" for="view">Chances<select id="view"><option value="blend">Model blended with market</option><option value="model">Model only</option></select></label>
+        <label class="inl" for="book">Price<select id="book"><option value="max">Best price</option><option value="b365">Bet365</option><option value="avg">Market average</option></select></label>
+      </div>
+      <div class="key"><span><i class="sw-h"></i>Home</span><span><i class="sw-d"></i>Draw</span><span><i class="sw-a"></i>Away</span><span><i class="sw-v"></i>Price beats our chance by 2% or more</span></div>
+      <div id="fxlist"></div>
+    </div>
+    <aside class="stackv">
+      <div class="card"><h3>Biggest edges</h3><div class="rows" id="edges"></div></div>
+      <div class="card"><h3>Read this first</h3><div id="caveats" class="sm"></div></div>
+    </aside>
+  </div>
+</section>
+
+<section id="v-acca" hidden>
+  <div class="head"><div><h2>Acca checker</h2><p>Your legs, our view of each, and what the whole bet is worth.</p></div></div>
+  <div class="g2">
+    <div class="stackv">
+      <div class="card"><h3>Legs</h3><div id="alegs"></div></div>
+      <div class="card"><h3>How the chance shrinks with each leg</h3><p class="sm mut">Chance that every leg so far wins.</p><div class="lad" id="lad"></div></div>
+    </div>
+    <aside class="card" id="asum"></aside>
+  </div>
+</section>
+
+<section id="v-model" hidden>
+  <div class="head"><div><h2>Model check</h2><p>Every week of past seasons, refitted on earlier games only and tested on the next week.</p></div></div>
+  <div id="report"></div>
+</section>
+
+<section id="v-tables" hidden>
+  <div class="head"><div><h2>Tables and ratings</h2><p>Tables built from results. Ratings are expected goals for and against an average team in that division.</p></div></div>
+  <div class="tools" id="tlgs" role="group" aria-label="League"></div>
+  <div class="card"><div class="scroll"><table class="stack" id="table"><thead><tr><th class="r">Pos</th><th>Team</th><th class="r">P</th><th class="r">W</th><th class="r">D</th><th class="r">L</th><th class="r">GD</th><th class="r">Pts</th><th class="r">Attack</th><th class="r">Defence</th></tr></thead><tbody></tbody></table></div>
+  <p class="sm mut" style="margin:10px 0 0">Points deductions are not applied. Attack: goals the model expects them to score against an average side; defence: goals it expects them to concede. Lower defence is better.</p></div>
+</section>
+</main>
+<div id="tip" role="tooltip"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LG={E0:'Premier League',E1:'Championship',E2:'League One',E3:'League Two'};
+const SHORT={E0:'PL',E1:'CH',E2:'L1',E3:'L2'};
+const BOOK={max:'best price',b365:'Bet365',avg:'market average'};
+const pct=x=>Math.round(x*100)+'%';
+const pct1=x=>(x*100).toFixed(1)+'%';
+const sg=e=>(e>=0?'+':'−')+Math.abs(e*100).toFixed(1)+'%';
+const chip=e=>`<span class="edge ${e>=.02?'v':'n'}">${sg(e)}</span>`;
+const FR=['1/5','2/9','1/4','2/7','3/10','1/3','4/11','2/5','4/9','1/2','8/15','4/7','8/13','4/6','8/11','4/5','5/6','10/11','1/1','11/10','6/5','5/4','11/8','6/4','13/8','7/4','15/8','2/1','9/4','5/2','11/4','3/1','10/3','7/2','4/1','9/2','5/1','11/2','6/1','13/2','7/1','15/2','8/1','17/2','9/1'];
+const FRV=FR.map(f=>{const[a,b]=f.split('/');return a/b+1});
+const odd=d=>{if(!(d>1))return '–';if(S.fmt==='dec')return d.toFixed(2);if(d>=10.5)return Math.round(d-1)+'/1';let b=0;FRV.forEach((v,i)=>{if(Math.abs(v-d)<Math.abs(FRV[b]-d))b=i});return FR[b]==='1/1'?'Evs':FR[b]};
+const day=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})};
+const pick=(f,i)=>i===1?`Draw, ${f.home} v ${f.away}`:`${i?f.away:f.home} to win`;
+
+const S={fmt:'dec',lg:'all',sort:'ko',view:'blend',book:'max',open:'',acca:[],stake:10,tlg:'E0'};
+try{Object.assign(S,JSON.parse(localStorage.getItem('mdl-app')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('mdl-app',JSON.stringify(S))}catch(e){}};
+let D=null,R=null,FX=[];
+
+const key=f=>`${f.date}|${f.home}|${f.away}`;
+const alpha=()=>S.view==='model'?1:(D?.alpha??1);
+const probs=f=>{const a=alpha();if(!f.market||a>=1)return f.p;return f.p.map((x,i)=>a*x+(1-a)*f.market[i])};
+const price=(f,i,book=S.book)=>f.odds?.[book]?.[i]??null;
+const edges=f=>{const p=probs(f);return [0,1,2].map(i=>{const o=price(f,i);return o?p[i]*o-1:null})};
+const margin=f=>{const o=f.odds?.[S.book];return o?o.reduce((s,x)=>s+1/x,0)-1:0};
+
+const form=s=>`<span class="form" aria-label="Last five, oldest first: ${esc(s)}">${[...(s||'')].map(c=>`<i class="${esc(c)}">${esc(c)}</i>`).join('')}</span>`;
+const probW=p=>`<div class="pw" data-tip="Home ${pct(p[0])}, draw ${pct(p[1])}, away ${pct(p[2])}"><div class="pl">${p.map(x=>`<span style="flex:${x}">${pct(x)}</span>`).join('')}</div><div class="pb">${p.map((x,i)=>`<i class="${'hda'[i]}" style="flex:${x}"></i>`).join('')}</div></div>`;
+const ord=n=>n+(['th','st','nd','rd'][(n%100-20)%10]||['th','st','nd','rd'][n%100]||'th');
+
+const details=f=>{
+  const p=probs(f),rows=[['Home',0],['Draw',1],['Away',2]];
+  const bk=['max','b365','ps','avg'].filter(b=>f.odds?.[b]);
+  const st=f.stats||{};
+  const statBox=(name,label)=>{const s=st[name];if(!s)return '';return `<h4 style="margin-top:12px">${label}: ${(s.exp[0]+s.exp[1]).toFixed(1)} expected</h4><p class="sm mut" style="margin:0 0 4px">${esc(f.home)} ${s.exp[0].toFixed(1)}, ${esc(f.away)} ${s.exp[1].toFixed(1)}${s.known?'':' · one side has little data'}</p>${Object.entries(s.over).map(([l,v])=>`<div class="line"><span>Over ${esc(l)}</span><b>${pct(v)}</b></div>`).join('')}`};
+  return `<div class="det">
+  <div><h4>Our view against the market</h4><div class="scroll"><table><thead><tr><th></th><th class="r">Model</th><th class="r">Market</th><th class="r">Used</th></tr></thead><tbody>${rows.map(([n,i])=>`<tr><td>${n}</td><td class="r">${pct1(f.p[i])}</td><td class="r">${f.market?pct1(f.market[i]):'–'}</td><td class="r"><b>${pct1(p[i])}</b></td></tr>`).join('')}</tbody></table></div>
+  <h4 style="margin-top:12px">Prices</h4><div class="scroll"><table><thead><tr><th></th>${bk.map(b=>`<th class="r">${b==='max'?'Best':b==='b365'?'Bet365':b==='ps'?'Pinnacle':'Average'}</th>`).join('')}</tr></thead><tbody>${rows.map(([n,i])=>`<tr><td>${n}</td>${bk.map(b=>`<td class="r">${odd(f.odds[b][i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>
+  <div><h4>Expected goals ${f.xg[0].toFixed(2)} – ${f.xg[1].toFixed(2)}</h4><p class="sm mut" style="margin:0 0 6px">Most likely scores</p><div class="chips">${f.scores.map(s=>`<span>${esc(s[0])} · ${pct(s[1])}</span>`).join('')}</div>
+  <div style="margin-top:12px"><div class="line"><span>Over 2.5 goals</span><b>${pct(f.over25)}</b></div><div class="line"><span>Both teams score</span><b>${pct(f.btts)}</b></div><div class="line"><span>0–0 or 1–1</span><b>${pct(f.draw_score)}</b></div></div></div>
+  <div>${statBox('corners','Corners')}${statBox('cards','Cards')}${statBox('fouls','Fouls')}${st.corners?'':'<p class="sm mut">No corners, cards or fouls data for these teams yet.</p>'}</div>
+  </div>`;
+};
+
+const fxRow=f=>{
+  const p=probs(f),e=edges(f),k=key(f),sel=S.acca.find(a=>a[0]===k),open=S.open===k;
+  const side=s=>{const t=f.table?.[s];return `<div class="tm"><i class="dot ${s?'a':'h'}"></i><b>${esc(s?f.away:f.home)}${t?` <small>${ord(t.pos)}, ${t.pts} pts</small>`:''}</b>${form(f.form?.[s])}</div>`};
+  const flags=[];
+  if(f.rest?.[0]!=null&&f.rest?.[1]!=null&&Math.abs(f.rest[0]-f.rest[1])>=2&&Math.min(...f.rest)<=4)flags.push(`Rest: ${f.rest[0]} v ${f.rest[1]} days`);
+  if(f.known&&!(f.known[0]&&f.known[1]))flags.push('<span class="flag warn">Little data on one side</span>');
+  return `<article class="fx"><div class="ko"><b class="num">${esc(f.time||'–')}</b><span>${SHORT[f.div]||esc(f.div)}</span></div>
+  <div>${side(0)}${side(1)}${probW(p)}
+  <div class="fl">${flags.map(x=>x.startsWith('<')?x:`<span class="flag">${esc(x)}</span>`).join('')}<button class="more" data-open="${esc(k)}" aria-expanded="${open}">${open?'Hide details':'Details'}</button></div></div>
+  <div class="odds">${[0,1,2].map(i=>{const o=price(f,i);return `<button class="ob${e[i]!=null&&e[i]>=.02?' val':''}" data-fx="${esc(k)}" data-o="${i}" aria-pressed="${!!sel&&sel[1]===i}" ${o?'':'disabled'} aria-label="${esc(pick(f,i))} at ${odd(o)}"><span class="k">${['Home','Draw','Away'][i]}</span><span class="pr">${odd(o)}</span><span class="fv">fair ${odd(1/p[i])}</span>${e[i]!=null?chip(e[i]):''}</button>`}).join('')}</div>
+  ${open?details(f):''}</article>`;
+};
+
+const rFix=()=>{
+  $('#lgs').innerHTML=[['all','All'],...Object.entries(LG)].map(([k,v])=>`<button class="chip" data-lg="${k}" aria-pressed="${S.lg===k}">${v}</button>`).join('');
+  $('#sort').value=S.sort;$('#view').value=S.view;$('#book').value=S.book;
+  const list=FX.filter(f=>S.lg==='all'||f.div===S.lg);
+  const best=f=>Math.max(-1,...edges(f).filter(x=>x!=null));
+  let h='';
+  if(!list.length)h='<p class="empty">No fixtures in the data for this league yet. The fixtures file usually covers the next few days.</p>';
+  else if(S.sort==='edge')h=[...list].sort((a,b)=>best(b)-best(a)).map(fxRow).join('');
+  else{const days=[...new Set(list.map(f=>f.date))].sort();for(const d of days){const l=list.filter(f=>f.date===d).sort((a,b)=>(a.time||'').localeCompare(b.time||'')||a.div.localeCompare(b.div));h+=`<div class="dayh">${day(d)}<span>${l.length} ${l.length===1?'match':'matches'}</span></div>`+l.map(fxRow).join('')}}
+  $('#fxlist').innerHTML=h;
+  const all=FX.flatMap(f=>{const e=edges(f),p=probs(f);return [0,1,2].map(i=>({f,i,e:e[i],p:p[i]}))}).filter(x=>x.e!=null&&x.e>0).sort((a,b)=>b.e-a.e).slice(0,6);
+  $('#edges').innerHTML=all.length?all.map(x=>{const on=S.acca.some(a=>a[0]===key(x.f)&&a[1]===x.i);return `<button class="row" data-fx="${esc(key(x.f))}" data-o="${x.i}" aria-pressed="${on}"><span class="grow"><b>${esc(pick(x.f,x.i))}</b><small>${LG[x.f.div]} · ${day(x.f.date)} · ours ${pct(x.p)} · ${on?'in your acca':'tap to add'}</small></span><span class="big">${odd(price(x.f,x.i))}</span>${chip(x.e)}</button>`}).join(''):'<p class="empty">No prices beat our chances right now.</p>';
+  const bt=D.backtest;
+  $('#caveats').innerHTML=`<p>Prices are a snapshot from the data file${D.generated?`, read ${esc(new Date(D.generated).toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}`:''}. Check the bookmaker before you bet.</p>
+  <p>The model knows nothing about injuries, line-ups, cup games or managers. Use the edges as a shortlist, then check team news.</p>
+  ${bt?`<p style="margin:0">On ${bt.matches.toLocaleString('en-GB')} past matches, the model alone was ${bt.logloss.model<bt.logloss.market_open?'more':'less'} accurate than the bookmakers' prices. <a href="#model">See the model check</a>.</p>`:'<p style="margin:0">The backtest has not been run yet, so there is no evidence these edges are real.</p>'}`;
+};
+
+const rAcca=()=>{
+  const L=S.acca.map(([k,i])=>{const f=FX.find(x=>key(x)===k);if(!f)return null;const p=probs(f)[i],o=price(f,i);return o?{k,i,f,p,o,e:p*o-1}:null}).filter(Boolean);
+  const gone=S.acca.length-L.length;
+  if(!L.length){$('#alegs').innerHTML='<p class="empty">No legs yet. Tap prices on the Fixtures screen to build an acca.</p>'+(gone?`<p class="sm mut">${gone} earlier leg${gone>1?'s are':' is'} no longer in the fixtures.</p>`:'');$('#lad').innerHTML='';$('#asum').innerHTML='<h3>Summary</h3><p class="empty">Add at least two legs.</p>';return}
+  const weak=L.length>1?L.reduce((a,b)=>b.e<a.e?b:a):null;
+  $('#alegs').innerHTML=L.map(l=>`<div class="leg"><span class="dot ${'hda'[l.i]}"></span><span class="grow"><b>${esc(pick(l.f,l.i))}</b>${l===weak?' <span class="wk">Weakest leg</span>':''}<small>${LG[l.f.div]} · ${day(l.f.date)} · ${esc(l.f.home)} v ${esc(l.f.away)} · ours ${pct(l.p)}</small></span><span class="big">${odd(l.o)}</span>${chip(l.e)}<button class="x" data-arm="${esc(l.k)}" aria-label="Remove ${esc(pick(l.f,l.i))}">×</button></div>`).join('')+(gone?`<p class="sm mut">${gone} earlier leg${gone>1?'s are':' is'} no longer in the fixtures and ${gone>1?'were':'was'} left out.</p>`:'');
+  let cp=1;
+  $('#lad').innerHTML=L.map((l,n)=>{cp*=l.p;return `<div class="ld"><span>${n?'+ ':''}${esc(l.i===1?'Draw':(l.i?l.f.away:l.f.home))}</span><div class="tr"><i style="width:${cp*100}%"></i></div><b>${(cp*100).toFixed(cp<.1?1:0)}%</b></div>`}).join('');
+  const p=L.reduce((s,l)=>s*l.p,1),o=L.reduce((s,l)=>s*l.o,1),ev=p*o-1,st=Math.max(0,+S.stake||0);
+  const mg=L.reduce((s,l)=>s*(1+margin(l.f)),1)-1;
+  let drop='';
+  if(weak){const p2=p/weak.p,o2=o/weak.o;drop=`<p class="sm" style="margin:10px 0 0">Dropping <b>${esc(pick(weak.f,weak.i))}</b> takes expected value from ${sg(ev)} to ${sg(p2*o2-1)}.</p>`}
+  const cand=FX.flatMap(f=>{const e=edges(f),pp=probs(f);return [0,2].map(i=>({f,i,e:e[i],p:pp[i]}))}).filter(x=>x.e!=null&&x.p>=.4&&x.e>0&&!S.acca.some(a=>a[0]===key(x.f))).sort((a,b)=>b.e-a.e)[0];
+  $('#asum').innerHTML=`<h3>Summary</h3>
+  <div class="tot"><div><span>Combined odds</span><b>${odd(o)}</b></div><div><span>Our chance</span><b>${(p*100).toFixed(1)}%</b></div><div><span>Bookies imply</span><b>${(100/o).toFixed(1)}%</b></div><div><span>Expected value</span><b>${sg(ev)}</b></div></div>
+  <label class="inl" for="stake" style="margin-bottom:10px">Stake £<input id="stake" type="number" min="0" step="1" inputmode="decimal" value="${st}" style="width:6em"></label>
+  <div class="verdict${ev>=.02?' good':''}"><b>Returns £${(st*o).toFixed(2)} if it lands</b><br>Over many bets like this, expect back about £${(st*(1+ev)).toFixed(2)} for every £${st.toFixed(0)} staked.</div>
+  ${drop}
+  <p class="sm" style="margin:10px 0 0">Margin compounds: about ${(L.reduce((s,l)=>s+margin(l.f),0)/L.length*100).toFixed(1)}% a leg at ${BOOK[S.book]} becomes ${(mg*100).toFixed(0)}% across ${L.length} legs.</p>
+  ${cand?`<p class="sm" style="margin:10px 0 0">Best leg not in your acca: <b>${esc(pick(cand.f,cand.i))}</b> at ${odd(price(cand.f,cand.i))} (${sg(cand.e)}).</p>`:''}
+  <p class="sm mut" style="margin:10px 0 0">Prices use ${BOOK[S.book]}; change it on the Fixtures screen. Legs from different matches are treated as independent.</p>`;
+};
+
+const rModel=()=>{
+  if(!R){$('#report').innerHTML='<div class="card"><p class="empty">No backtest yet. Run <code>python -m matchday backtest</code> to test the model on past seasons.</p></div>';return}
+  const ll=R.logloss,base=ll.base_rates,sk=x=>(base-x)/base;
+  const blendLL=R.blends[String(R.alpha)];
+  const items=[['Guessing from home/draw/away rates',base],['Model only',ll.model,1],[`Model blended, ${Math.round(R.alpha*100)}% model`,blendLL,1],['Bookmakers, a few days before',ll.market_open],['Bookmakers at kick-off',ll.market_close]];
+  const mx=Math.max(...items.map(x=>sk(x[1])));
+  const beat=ll.model<ll.market_open,bbeat=blendLL<ll.market_open;
+  const realistic=R.betting.filter(b=>b.price==='b365'&&b.n);
+  const bestClv=realistic.length?realistic.reduce((a,b)=>b.clv>a.clv?b:a):null;
+  const finding=beat?'The model is more accurate than the bookmakers. Rare, so treat it with suspicion.':bbeat?'On its own the model trails the bookmakers. Blended with their prices, it adds a little.':'The model trails the bookmakers, even when blended with their prices.';
+  const row=b=>`<tr${b.price==='b365'&&b.threshold===.05?' class="hl"':''}><td>${b.strategy==='model'?'Model only':'Blended'}</td><td>${b.price==='max'?'Best price':'Bet365'}</td><td class="r">${pct(b.threshold)}</td><td class="r">${(b.n||0).toLocaleString('en-GB')}</td><td class="r">${b.n?pct(b.hit):'–'}</td><td class="r">${b.n?b.avg_odds.toFixed(2):'–'}</td><td class="r ${b.n?(b.roi>=0?'pos':'negv'):''}">${b.n?sg(b.roi):'–'}</td><td class="r">${b.n?'±'+(2*b.roi_se*100).toFixed(1)+'%':''}</td><td class="r ${b.n?(b.clv>=0?'pos':'negv'):''}">${b.n?sg(b.clv):'–'}</td></tr>`;
+  $('#report').innerHTML=`<div class="card"><p class="sm mut" style="margin:0">${R.matches.toLocaleString('en-GB')} matches, ${day(R.from)} ${R.from.slice(0,4)} to ${day(R.to)} ${R.to.slice(0,4)}</p><p class="finding">${finding}</p>
+  <h3>Accuracy</h3><p class="sm mut">Improvement in log loss over guessing from how often home wins, draws and away wins happen. Longer is better. The bookmakers' prices are the bar to beat.</p>
+  ${items.map(([n,v,me])=>`<div class="sk${me?' me':''}"><span>${esc(n)}</span><div class="tr"><i style="width:${Math.max(0,sk(v))/mx*100}%"></i></div><b>${(sk(v)*100).toFixed(2)}%</b></div>`).join('')}</div>
+  <div class="gh" style="margin-top:20px">
+  <div class="card"><h3>Calibration</h3><p class="sm mut">When the model gives a result a chance in each band, how often it happened. The bars should match.</p><div class="key"><span><i class="sw-d"></i>Model said</span><span><i class="sw-h"></i>Happened</span></div>
+  ${R.calibration.map(c=>`<div class="cal"><span>${esc(c.bin)}</span><div class="tr"><i class="p" style="width:${c.pred*100}%"></i><i class="a" style="width:${c.actual*100}%"></i></div><b>${pct1(c.pred)} → ${pct1(c.actual)}</b></div>`).join('')}</div>
+  <div class="card"><h3>By league</h3><table class="stack"><thead><tr><th>League</th><th class="r">Matches</th><th class="r">Model v market</th><th class="r">Draws, model</th><th class="r">Draws, actual</th></tr></thead><tbody>${Object.entries(R.by_div).map(([d,r])=>`<tr><td>${LG[d]}</td><td class="r">${r.n.toLocaleString('en-GB')}</td><td class="r ${r.blend<=r.market_open?'pos':'negv'}">${r.blend<=r.market_open?'Blend ahead':'Market ahead'}</td><td class="r">${pct1(r.model_draw)}</td><td class="r">${pct1(r.draw_rate)}</td></tr>`).join('')}</tbody></table>
+  <p class="sm mut" style="margin:10px 0 0">"Blend ahead" means the blended chances were more accurate than the bookmakers' prices a few days before the match.</p></div></div>
+  <div class="card" style="margin-top:20px"><h3>If you had bet every edge</h3><p class="sm mut">£1 on the outcome with the biggest edge in each match, when the edge cleared the threshold. "Best price" is the top price across bookmakers when the data was collected, which you often could not get, so its results flatter the model. Bet365 is closer to real life.</p>
+  <div class="scroll"><table class="stack"><thead><tr><th>Chances</th><th>Price</th><th class="r">Min edge</th><th class="r">Bets</th><th class="r">Won</th><th class="r">Avg odds</th><th class="r">Return</th><th class="r">Range</th><th class="r">Beat close</th></tr></thead><tbody>${R.betting.map(row).join('')}</tbody></table></div>
+  <p class="sm" style="margin:12px 0 0"><b>How to read it.</b> Return swings a lot by luck: the range shows roughly where the true figure lies. "Beat close" is how much better your price was than the fair price at kick-off; it needs far fewer bets to trust. ${bestClv?`At Bet365 prices, the best setting beat the close by ${sg(bestClv.clv)} (${bestClv.strategy==='model'?'model only':'blended'}, edges over ${pct(bestClv.threshold)}).`:''}</p></div>
+  <p class="sm mut" style="margin-top:14px">Settings chosen on ${esc(R.settings.tuned_on[0])} to ${esc(R.settings.tuned_on[1])}, before the test period: shots on target make up ${pct(R.settings.shots_weight)} of each team's goals figure, and a match's weight halves every ${R.settings.half_life} days.</p>`;
+};
+
+const rTables=()=>{
+  $('#tlgs').innerHTML=Object.entries(LG).map(([k,v])=>`<button class="chip" data-tlg="${k}" aria-pressed="${S.tlg===k}">${v}</button>`).join('');
+  const rat=Object.fromEntries((D.ratings?.[S.tlg]||[]).map(r=>[r.team,r]));
+  $('#table tbody').innerHTML=(D.tables?.[S.tlg]||[]).map(r=>{const q=rat[r.team];return `<tr><td class="r">${r.pos}</td><td>${esc(r.team)}</td><td class="r">${r.p}</td><td class="r">${r.w}</td><td class="r">${r.d}</td><td class="r">${r.l}</td><td class="r">${r.gd>0?'+':''}${r.gd}</td><td class="r"><b>${r.pts}</b></td><td class="r">${q?q.att.toFixed(2):'–'}</td><td class="r">${q?q.def.toFixed(2):'–'}</td></tr>`}).join('')||'<tr><td colspan="10">No table yet.</td></tr>';
+};
+
+const VIEWS=['fixtures','acca','model','tables'];
+const show=()=>{const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'fixtures';VIEWS.forEach(x=>{$('#v-'+x).hidden=x!==v});document.querySelectorAll('.tabs a').forEach(a=>a.dataset.v===v?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'))};
+const render=()=>{document.querySelectorAll('[data-fmt]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.fmt===S.fmt));if(!D)return;
+  $('#status').textContent=`${FX.length} upcoming matches from football-data.co.uk. `+(alpha()<1?`Chances blend ${Math.round(alpha()*100)}% model with ${Math.round((1-alpha())*100)}% bookmaker prices, the mix that tested best.`:'Chances are the model alone.');rFix();rAcca();rModel();rTables();save()};
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('button');if(!t)return;const d=t.dataset;
+  if(d.fmt)S.fmt=d.fmt;
+  else if(d.lg)S.lg=d.lg;
+  else if(d.tlg)S.tlg=d.tlg;
+  else if(d.open!=null)S.open=S.open===d.open?'':d.open;
+  else if(d.fx){const i=+d.o,ix=S.acca.findIndex(a=>a[0]===d.fx);if(ix>-1&&S.acca[ix][1]===i)S.acca.splice(ix,1);else if(ix>-1)S.acca[ix]=[d.fx,i];else S.acca.push([d.fx,i])}
+  else if(d.arm)S.acca=S.acca.filter(a=>a[0]!==d.arm);
+  else return;
+  render();
+});
+document.addEventListener('change',e=>{
+  const id=e.target.id;
+  if(id==='sort')S.sort=e.target.value;else if(id==='view')S.view=e.target.value;else if(id==='book')S.book=e.target.value;else if(id==='stake')S.stake=+e.target.value||0;else return;
+  render();
+});
+const tip=$('#tip');
+document.addEventListener('pointerover',e=>{const t=e.target.closest('[data-tip]');if(t){tip.textContent=t.dataset.tip;tip.style.display='block'}else tip.style.display='none'});
+document.addEventListener('pointermove',e=>{if(tip.style.display==='block'){tip.style.left=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-8)+'px';tip.style.top=(e.clientY+16)+'px'}});
+addEventListener('hashchange',()=>{show();scrollTo(0,0)});
+addEventListener('claude:export',e=>e.detail.setRows('#fxlist',FX.map(f=>{const p=probs(f);return {League:LG[f.div],Date:f.date,'Kick-off':f.time,Match:`${f.home} v ${f.away}`,'Chances home/draw/away':p.map(pct).join(' / '),'Best odds home/draw/away':(f.odds?.max||[]).join(' / ')}})));
+
+const start=d=>{if(d&&typeof d==='object')Object.assign(S,d);window.claude?.hot?.snapshot?.(()=>S);show();render();load()};
+const load=async()=>{
+  try{
+    const r=await fetch('data/predictions.json',{cache:'no-cache'});
+    if(!r.ok)throw new Error('predictions.json: '+r.status);
+    D=await r.json();FX=D.fixtures||[];
+    try{const q=await fetch('data/report.json',{cache:'no-cache'});R=q.ok?await q.json():null}catch(e){R=null}
+    $('#when').textContent=`${D.season} season · results to ${day(D.data_to)}`;
+    render();
+  }catch(err){$('#status').textContent='Could not load the predictions ('+err.message+'). Run python -m matchday update, then serve the web folder.'}
+};
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??null);
+}
+</script>
+</body>
+</html>

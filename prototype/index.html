@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Football betting stats app</title>
+<meta name="claude:search" content="A clickable prototype of a football betting research app for Premier League and EFL matches. It lists fixtures with model win chances against bookmaker odds, and has a match preview with team stats, a bet builder lab for player shots, fouls, cards and corners, an accumulator checker and a bet tracker. Pitch-green app bar over white screens, all with sample data. Similar to a stats-led form guide or odds comparison app.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#09130e);--card:light-dark(#ffffff,#0f1c15);--soft:light-dark(#f1f5f2,#14241b);
+--ink:light-dark(#0f1512,#e9f0ec);--mut:light-dark(#54605a,#9fb1a7);--line:light-dark(#dce4df,#24372c);--axis:light-dark(#b9c4be,#3e5247);
+--pitch:light-dark(#0c5534,#0a3a24);--stripe:light-dark(#0f603a,#0c4229);
+--acc:light-dark(#c8105a,#ff5c93);--onacc:light-dark(#ffffff,#22020f);
+--home:light-dark(#257de0,#338ced);--away:light-dark(#f47230,#e76624);--draw:light-dark(#c6cec9,#46564d);
+--pos:light-dark(#257de0,#338ced);--neg:light-dark(#ec4647,#eb6263)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:"Barlow Condensed",Barlow,system-ui,sans-serif;font-weight:700;line-height:1.05}
+h2{font-size:34px;margin:0 0 4px}h3{font-size:22px;margin:0 0 10px}
+p{margin:0 0 10px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+a{color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(16px,4vw)}
+.scroll{overflow-x:auto}
+.mut{color:var(--mut)}.sm{font-size:14px}
+/* app bar */
+.bar{position:relative;overflow:hidden;color:#fff;background:repeating-linear-gradient(90deg,var(--pitch) 0 90px,var(--stripe) 90px 180px)}
+.bar svg.chalk{position:absolute;right:-60px;top:-40px;width:260px;height:260px;pointer-events:none}
+.top{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;padding-top:16px}
+.brand{display:flex;align-items:center;gap:10px;font:700 32px/1.05 "Barlow Condensed",sans-serif;margin:0}
+.when{font-size:16px;opacity:.9}
+.fmt{margin-left:auto;display:flex;align-items:center;gap:4px;background:rgba(0,0,0,.25);padding:4px;border-radius:999px;font-size:14px}
+.fmt span{padding:0 6px 0 10px}
+.fmt button{border:0;background:none;color:#fff;border-radius:999px;padding:6px 12px;min-height:36px;font-weight:600}
+.fmt button[aria-pressed=true]{background:#fff;color:#0c5534}
+.tabs{position:relative;display:flex;gap:2px;margin-top:8px}
+.tabs a{flex:none;text-decoration:none;color:#fff;opacity:.82;font-weight:600;padding:12px 14px;min-height:44px;border-bottom:3px solid transparent}
+.tabs a[aria-current=page]{opacity:1;border-color:#fff}
+.note{font-size:14px;color:var(--mut);padding-block:10px;margin:0}
+main{padding-bottom:56px}
+section[hidden]{display:none}
+.head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;margin:8px 0 18px}
+.head p{margin:0;color:var(--mut)}
+/* layout */
+.g2{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
+.gh{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+@media(max-width:1000px){.g2{grid-template-columns:minmax(0,1fr)}.g3{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){.gh{grid-template-columns:minmax(0,1fr)}}
+.stackv{display:grid;gap:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card.soft{background:var(--soft);border-color:transparent}
+/* controls */
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:8px 14px;min-height:44px;font-weight:600;font-size:15px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+select,input{font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:44px}
+label.inl{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--mut)}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--mut);margin-bottom:6px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.sw-h{background:var(--home)}.sw-d{background:var(--draw)}.sw-a{background:var(--away)}
+.sw-v{background:var(--acc)}
+/* fixtures */
+.lgh{font:700 20px/1.1 "Barlow Condensed",sans-serif;margin:22px 0 2px;padding-bottom:6px;border-bottom:2px solid var(--ink);display:flex;justify-content:space-between;gap:8px}
+.lgh span{font:500 14px Barlow,sans-serif;color:var(--mut);align-self:end}
+.fx{display:grid;grid-template-columns:52px minmax(0,1fr) minmax(0,300px);gap:12px 18px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+@media(max-width:640px){.fx{grid-template-columns:44px minmax(0,1fr)}.fx .odds{grid-column:1/-1}}
+.ko{display:grid;gap:2px;align-self:start;padding-top:2px}
+.ko b{font-size:20px}.ko span{font-size:13px;color:var(--mut);font-weight:600}
+.tm{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:17px;line-height:1.3;margin-bottom:4px}
+.tm b{font-weight:600;margin-right:auto}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.dot.h{background:var(--home)}.dot.a{background:var(--away)}
+.form{display:inline-flex;gap:3px}
+.form i{font-style:normal;width:22px;height:22px;border-radius:5px;display:grid;place-items:center;font-size:13px;font-weight:700}
+.form i.W{background:var(--ink);color:var(--bg)}.form i.D{background:var(--draw);color:var(--ink)}.form i.L{border:1.5px solid var(--line);color:var(--mut)}
+.fl{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.flag{font-size:13px;background:var(--soft);border-radius:6px;padding:2px 8px;color:var(--ink)}
+.flag.q{background:none;border:1px solid var(--line);color:var(--mut)}
+.lnk{font-size:14px;font-weight:700;color:var(--acc);text-decoration:none;padding:2px 0}
+.pw{margin-top:8px}
+.pl{display:flex;gap:2px;font-size:13px;font-weight:700;color:var(--mut)}
+.pl span{text-align:center}
+.pb{display:flex;gap:2px;height:10px}
+.pb i{display:block;border-radius:3px}
+.pb .h{background:var(--home)}.pb .d{background:var(--draw)}.pb .a{background:var(--away)}
+.pw.big .pb{height:20px}.pw.big .pl{font-size:16px;color:var(--ink)}
+.odds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ob{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:6px 6px 7px;text-align:center;min-height:64px;display:grid;gap:1px;justify-items:center}
+.ob .k{font-size:13px;color:var(--mut)}
+.ob .pr{font:700 22px/1 "Barlow Condensed",sans-serif}
+.ob .fv{font-size:13px;color:var(--mut)}
+.ob.val{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.ob[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);box-shadow:none}
+.ob[aria-pressed=true] .k,.ob[aria-pressed=true] .fv{color:inherit;opacity:.8}
+.edge{display:inline-block;font-size:13px;font-weight:700;border-radius:6px;padding:0 6px;white-space:nowrap}
+.edge.v{background:var(--acc);color:var(--onacc)}
+.edge.n{color:var(--mut)}
+.ob[aria-pressed=true] .edge.n{color:inherit}
+.mv{font-size:13px;margin-left:3px}
+/* side lists */
+.rows{display:grid}
+.row{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line);text-align:left;background:none;border-left:0;border-right:0;border-bottom:0;width:100%;min-height:44px}
+.row:first-child{border-top:0}
+.row .grow{flex:1}
+.row small{display:block;color:var(--mut);font-size:13px}
+.big{font:700 26px/1 "Barlow Condensed",sans-serif}
+.alert{padding:10px 0;border-top:1px solid var(--line);font-size:15px}
+.alert:first-child{border-top:0}
+.alert b{display:block}
+.alert span{color:var(--mut);font-size:13px}
+/* match centre */
+.mh{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:center}
+@media(max-width:820px){.mh{grid-template-columns:minmax(0,1fr)}}
+.vs{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.vs h2{font-size:clamp(32px,5vw,48px);margin:0}
+.vs .pos{font-size:15px;color:var(--mut)}
+.pg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.pg div{background:var(--soft);border-radius:10px;padding:10px;text-align:center}
+.pg b{display:block;font:700 26px/1.1 "Barlow Condensed",sans-serif}
+.pg span{display:block;font-size:13px;color:var(--mut)}.pg .edge{display:inline-block}
+.fac{display:grid;grid-template-columns:minmax(0,1fr) 120px 3.2em;gap:6px 10px;align-items:center;font-size:15px;padding:7px 0;border-top:1px solid var(--line)}
+.fac:first-of-type{border-top:0}
+.fbar{position:relative;height:14px}
+.fbar:before{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--axis)}
+.fbar i{position:absolute;top:0;bottom:0;border-radius:3px}
+.fac b{text-align:right;font-variant-numeric:tabular-nums}
+.cr{display:grid;grid-template-columns:3.2em minmax(0,1fr) 10em minmax(0,1fr) 3.2em;grid-template-areas:"hv hb lb ab av";gap:8px;align-items:center;padding:6px 0;font-variant-numeric:tabular-nums}
+.cr .cl{grid-area:lb;text-align:center;font-size:15px;color:var(--mut)}
+.cr .hv{grid-area:hv;text-align:right;font-weight:600}.cr .av{grid-area:av;font-weight:600}
+.cr .hb{grid-area:hb;display:flex;justify-content:flex-end}.cr .ab{grid-area:ab;display:flex}
+.cr i{display:block;height:12px;border-radius:3px}
+.cr .hb i{background:var(--home)}.cr .ab i{background:var(--away)}
+@media(max-width:600px){.cr{grid-template-columns:2.8em minmax(0,1fr) minmax(0,1fr) 2.8em;grid-template-areas:"lb lb lb lb" "hv hb ab av";gap:2px 6px}}
+.xg{display:flex;gap:4px;height:140px;margin-top:6px}
+.xc{flex:1;display:grid;grid-template-rows:1fr 1fr}
+.xc .up{display:flex;align-items:flex-end;border-bottom:1px solid var(--axis)}
+.xc .dn{display:flex;align-items:flex-start}
+.xc i{display:block;width:100%}
+.xc .up i{border-radius:4px 4px 0 0}.xc .dn i{border-radius:0 0 4px 4px}
+.xc i.h{background:var(--home)}.xc i.a{background:var(--away)}
+.axl{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);margin-top:4px}
+.abs{display:grid;gap:8px;margin:0;padding:0;list-style:none;font-size:15px}
+.abs li{display:flex;gap:8px;align-items:baseline}
+.tag{font-size:13px;font-weight:700;border-radius:5px;padding:0 6px;border:1px solid var(--line);white-space:nowrap}
+.h2h{display:flex;flex-wrap:wrap;gap:8px}
+.h2h span{background:var(--soft);border-radius:8px;padding:6px 10px;font-size:15px}
+/* builder */
+.pp{display:grid;grid-template-columns:minmax(0,1fr) 104px;gap:8px 16px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.dat{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;margin-top:8px}
+.who b{font-size:17px}.who div{font-size:13px;color:var(--mut)}
+.strip{display:flex;gap:3px}
+.strip i{font-style:normal;width:24px;height:24px;border-radius:5px;display:grid;place-items:center;font-size:13px;font-weight:700;border:1.5px solid var(--line);color:var(--mut)}
+.strip i.y{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.st{display:grid;grid-template-columns:repeat(4,auto);gap:4px 18px;margin:0}
+.st div{text-align:center}
+.st dt{font-size:13px;color:var(--mut)}.st dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.mk{display:grid;grid-template-columns:minmax(0,1fr) 3.4em 104px;gap:8px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:15px}
+.mk:first-of-type{border-top:0}
+.mk b{text-align:right;font-variant-numeric:tabular-nums}
+.ob.sm{min-height:56px}
+.ob.sm .pr{font-size:19px}
+.rf{display:grid;gap:4px;padding:8px 0;border-top:1px solid var(--line);font-size:15px}
+.rf:first-of-type{border-top:0}
+.rb{display:grid;grid-template-columns:4.5em minmax(0,1fr) 2.8em;gap:8px;align-items:center;font-size:13px;color:var(--mut)}
+.rb i{display:block;height:10px;border-radius:3px;background:var(--ink)}
+.rb i.lg{background:var(--draw)}
+.rb b{color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+.mu{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.mu:first-of-type{border-top:0}
+.mu .r{text-align:right}
+.mu b{display:block;font-size:16px}.mu span{font-size:14px;color:var(--mut)}
+.mu .v{font:700 18px "Barlow Condensed",sans-serif;color:var(--mut)}
+.slip h3{display:flex;justify-content:space-between;gap:8px}
+.leg{display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line);font-size:15px}
+.leg .grow{flex:1}
+.leg small{display:block;color:var(--mut);font-size:13px}
+.x{border:1px solid var(--line);background:var(--card);border-radius:8px;width:44px;height:44px;flex:none;display:grid;place-items:center;font-size:20px;line-height:1}
+.tot{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.tot div{background:var(--soft);border-radius:10px;padding:10px}
+.tot span{display:block;font-size:13px;color:var(--mut)}
+.tot b{font:700 26px/1.1 "Barlow Condensed",sans-serif}
+.verdict{border-radius:10px;padding:12px 14px;font-size:15px;background:var(--soft)}
+.verdict.good{background:var(--acc);color:var(--onacc)}
+.verdict b{font-size:17px}
+.empty{padding:20px 0;color:var(--mut)}
+/* acca */
+.lad{display:grid;gap:6px;margin-top:6px}
+.ld{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.2em;gap:10px;align-items:center;font-size:14px}
+.ld .tr{height:16px;background:var(--soft);border-radius:4px;overflow:hidden}
+.ld .tr i{display:block;height:100%;background:var(--home);border-radius:4px}
+.ld b{text-align:right;font-variant-numeric:tabular-nums}
+.weak{border-left:0}
+.wk{font-size:13px;font-weight:700;color:var(--acc)}
+/* tracker */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:20px}
+@media(max-width:820px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{background:var(--soft);border-radius:14px;padding:14px 16px}
+.kpi span{display:block;font-size:14px;color:var(--mut)}
+.kpi b{display:block;font:700 40px/1.05 "Barlow Condensed",sans-serif}
+.kpi small{font-size:13px;color:var(--mut)}
+.bud{height:8px;background:var(--card);border-radius:4px;margin-top:8px;overflow:hidden}
+.bud i{display:block;height:100%;background:var(--ink)}
+.roi{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) minmax(0,1fr) 4em;gap:8px 10px;align-items:center;padding:9px 0;border-top:1px solid var(--line);font-size:15px}
+.roi:first-of-type{border-top:0}
+.roi .n{display:flex;justify-content:flex-end;border-right:1px solid var(--axis)}
+.roi .p{display:flex}
+.roi i{display:block;height:16px}
+.roi .n i{background:var(--neg);border-radius:4px 0 0 4px}.roi .p i{background:var(--pos);border-radius:0 4px 4px 0}
+.roi b{text-align:right;font-variant-numeric:tabular-nums}
+.roi small{display:block;color:var(--mut);font-size:13px}
+@media(max-width:600px){.roi{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 3.6em}.roi .nm{grid-column:1/-1}}
+.insight{font-size:17px;margin:14px 0 0;padding:12px 14px;border-radius:10px;background:var(--soft)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mut);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{white-space:nowrap}td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+#tip{position:fixed;z-index:9;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:5px 8px;border-radius:6px;max-width:260px;display:none}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="bar">
+  <svg class="chalk" viewBox="0 0 260 260" aria-hidden="true"><circle cx="130" cy="130" r="92" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="3"/><line x1="130" y1="0" x2="130" y2="260" stroke="rgba(255,255,255,.2)" stroke-width="3"/><circle cx="130" cy="130" r="5" fill="rgba(255,255,255,.3)"/></svg>
+  <div class="wrap">
+    <div class="top">
+      <h1 class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="13" fill="#fff"/><path d="M15 8l5 3.6-1.9 6h-6.2L10 11.6z" fill="#0c5534"/><path d="M15 8V3M20 11.6l4.6-1.6M18.1 17.6l2.9 4M11.9 17.6L9 21.6M10 11.6L5.4 10" stroke="#0c5534" stroke-width="1.6"/></svg>Matchday Lab</h1>
+      <span class="when">Sat 26 Dec · Premier League and EFL</span>
+      <div class="fmt" role="group" aria-label="Odds format"><span>Odds</span><button id="f-dec" data-fmt="dec">Decimal</button><button id="f-frac" data-fmt="frac">Fractional</button></div>
+    </div>
+    <nav class="tabs scroll" aria-label="Screens">
+      <a href="#fixtures" data-v="fixtures">Fixtures</a>
+      <a href="#match" data-v="match">Match centre</a>
+      <a href="#builder" data-v="builder">Bet builder lab</a>
+      <a href="#acca" data-v="acca">Acca checker</a>
+      <a href="#bets" data-v="bets">My bets</a>
+    </nav>
+  </div>
+</header>
+<p class="note wrap">Prototype with sample data: the fixtures, players, referee, prices and bet history below are made up to show how the app would work.</p>
+<main class="wrap">
+
+<section id="v-fixtures">
+  <div class="head"><div><h2>Fixtures</h2><p>Model chances against the best bookmaker price. Tap a price to add it to your acca.</p></div></div>
+  <div class="g2">
+    <div>
+      <div class="tools" id="lgs" role="group" aria-label="League"></div>
+      <div class="tools">
+        <label class="inl" for="sort">Sort<select id="sort"><option value="ko">By league and kick-off</option><option value="edge">Biggest edge first</option></select></label>
+      </div>
+      <div class="key"><span><i class="sw-h"></i>Home</span><span><i class="sw-d"></i>Draw</span><span><i class="sw-a"></i>Away</span><span><i class="sw-v"></i>Model price beats the bookies by 2% or more</span></div>
+      <div id="fxlist"></div>
+    </div>
+    <aside class="stackv">
+      <div class="card"><h3>Biggest edges today</h3><div class="rows" id="edges"></div></div>
+      <div class="card"><h3>Alerts</h3><div id="alerts"></div></div>
+    </aside>
+  </div>
+</section>
+
+<section id="v-match" hidden>
+  <div class="card" style="margin-top:8px">
+    <div class="mh">
+      <div>
+        <div class="sm mut">Premier League · Sat 26 Dec, 12:30 · St James' Park · Referee M. Dorrington</div>
+        <div class="vs"><h2>Newcastle</h2><span class="pos">5th, 31 pts</span><span class="mut">v</span><h2>Man Utd</h2><span class="pos">9th, 26 pts</span></div>
+      </div>
+      <div><div id="mprob"></div><div class="pg" id="mprice"></div></div>
+    </div>
+  </div>
+  <div class="gh" style="margin-top:20px">
+    <div class="card"><h3>What moves the model</h3><p class="sm mut">Percentage points added to or taken off Newcastle's win chance, starting from team ratings alone (44%).</p><div id="factors"></div></div>
+    <div class="card"><h3>Team news and context</h3><div id="news"></div></div>
+  </div>
+  <div class="card" style="margin-top:20px">
+    <div class="head" style="margin:0 0 8px"><h3 style="margin:0">Team stats, per game, last 10</h3>
+      <div class="tools" style="margin:0" role="group" aria-label="Games included"><button class="chip" id="vn-1" data-venue="1">Newcastle at home v Man Utd away</button><button class="chip" id="vn-0" data-venue="0">All games</button></div></div>
+    <div class="key"><span><i class="sw-h"></i>Newcastle</span><span><i class="sw-a"></i>Man Utd</span></div>
+    <div id="cmp"></div>
+  </div>
+  <div class="gh" style="margin-top:20px">
+    <div class="card"><h3>Newcastle: chance quality, last 10</h3><p class="sm mut">Each bar is xG for minus xG against in one match. Above the line means they created the better chances.</p><div id="xgh"></div></div>
+    <div class="card"><h3>Man Utd: chance quality, last 10</h3><p class="sm mut">Same measure. Their results have been worse than these bars suggest.</p><div id="xga"></div></div>
+  </div>
+  <div class="card" style="margin-top:20px"><h3>Head to head, last 6</h3><p class="sm mut">Shown for context; the model gives old meetings little weight.</p><div class="h2h" id="h2h"></div></div>
+</section>
+
+<section id="v-builder" hidden>
+  <div class="head"><div><h2>Bet builder lab</h2><p>Newcastle v Man Utd · player props, corners, fouls and cards, with the referee factored in.</p></div></div>
+  <div class="g2">
+    <div class="stackv">
+      <div class="card">
+        <h3>Player props</h3>
+        <div class="tools" id="mks" role="group" aria-label="Market"></div>
+        <div class="tools" id="lns" role="group" aria-label="Line"></div>
+        <div class="key"><span><i style="background:var(--ink)"></i>Line hit in that game (latest on the right)</span><span><i style="border:1.5px solid var(--line)"></i>Missed</span></div>
+        <div id="props"></div>
+      </div>
+      <div class="gh">
+        <div class="card"><h3>Corners</h3><p class="sm mut">Expected <b id="ecn"></b>: Newcastle win 6.8 at home, Man Utd concede 5.9 away.</p><div id="corn"></div></div>
+        <div class="card"><h3>Fouls and cards</h3><p class="sm mut">Expected <b id="efl"></b> fouls and <b id="ecd"></b> cards, after the referee adjustment.</p><div id="fc"></div></div>
+      </div>
+      <div class="gh">
+        <div class="card"><h3>Referee: M. Dorrington</h3><p class="sm mut">His games against the league average this season.</p><div id="ref"></div></div>
+        <div class="card"><h3>Key matchups</h3><p class="sm mut">Players who will spend the game against each other. Foul-drawers against foul-committers lift both fouls and cards.</p><div id="mups"></div></div>
+      </div>
+    </div>
+    <aside class="card slip" id="bslip"></aside>
+  </div>
+</section>
+
+<section id="v-acca" hidden>
+  <div class="head"><div><h2>Acca checker</h2><p>Your legs, the model's view of each, and what the whole thing is really worth.</p></div></div>
+  <div class="g2">
+    <div class="stackv">
+      <div class="card"><h3>Legs</h3><div id="alegs"></div></div>
+      <div class="card"><h3>How the chance shrinks with each leg</h3><p class="sm mut">Model chance that every leg so far wins, with the combined odds at that point.</p><div class="lad" id="lad"></div></div>
+    </div>
+    <aside class="card" id="asum"></aside>
+  </div>
+</section>
+
+<section id="v-bets" hidden>
+  <div class="head"><div><h2>My bets</h2><p>Season to date. Where you make money, and where you don't.</p></div></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="gh">
+    <div class="card"><h3>Return on stake by bet type</h3><div id="roi"></div><p class="insight" id="ins"></p></div>
+    <div class="card"><h3>Recent bets</h3><div class="scroll"><table class="stack" id="recent"><thead><tr><th>Date</th><th>Bet</th><th class="r">Stake</th><th class="r">Odds</th><th>Result</th><th class="r">CLV</th></tr></thead><tbody></tbody></table></div><p class="sm mut" style="margin-top:10px">CLV, closing line value, compares your price with the last price before kick-off. Beating it again and again is the best sign your judgement is sound, win or lose.</p></div>
+  </div>
+</section>
+</main>
+<div id="tip" role="tooltip"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const LG={PL:'Premier League',CH:'Championship',L1:'League One',L2:'League Two'};
+const Q={PL:'xG model',CH:'xG model',L1:'xG model, thinner data',L2:'results-based ratings'};
+const FX=[
+ {id:'nm',lg:'PL',t:'12:30',h:'Newcastle',a:'Man Utd',p:[.48,.26,.26],o:[2.20,3.50,3.40],op:[2.30,3.40,3.20],fh:'WWDWL',fa:'LDWLW',flags:["Man Utd: 3 days' rest after cup tie","Newcastle: 1 key absence"]},
+ {id:'av',lg:'PL',t:'15:00',h:'Arsenal',a:'Aston Villa',p:[.62,.22,.16],o:[1.57,4.20,5.75],op:[1.60,4.00,5.50],fh:'WWWDW',fa:'WLDWW',flags:[]},
+ {id:'bc',lg:'PL',t:'15:00',h:'Brighton',a:'Chelsea',p:[.35,.27,.38],o:[2.90,3.50,2.40],fh:'DWLWD',fa:'WWLDW',flags:["Chelsea: 4 days' rest v 7"]},
+ {id:'cb',lg:'PL',t:'15:00',h:'Crystal Palace',a:'Bournemouth',p:[.38,.28,.34],o:[2.55,3.30,2.85],fh:'LDWDW',fa:'WLWLD',flags:[]},
+ {id:'le',lg:'PL',t:'17:30',h:'Liverpool',a:'Everton',p:[.66,.20,.14],o:[1.44,4.75,7.50],op:[1.40,5.00,8.00],fh:'WWLWW',fa:'DWDLD',flags:['Derby: cards 28% above average']},
+ {id:'bf',lg:'PL',t:'20:00',h:'Brentford',a:'Fulham',p:[.44,.27,.29],o:[2.25,3.45,3.30],fh:'WLWWD',fa:'LDLWW',flags:['London derby']},
+ {id:'nmw',lg:'CH',t:'15:00',h:'Norwich',a:'Millwall',p:[.46,.29,.25],o:[2.30,3.30,3.25],op:[2.15,3.30,3.50],fh:'WDWWL',fa:'LLDLD',flags:["Millwall: new manager's 2nd game"]},
+ {id:'bq',lg:'CH',t:'15:00',h:'Bristol City',a:'QPR',p:[.50,.27,.23],o:[1.95,3.50,4.00],fh:'WWDLW',fa:'DLWLL',flags:["QPR: 3 days' rest"]},
+ {id:'sp',lg:'CH',t:'15:00',h:'Stoke',a:'Preston',p:[.39,.32,.29],o:[2.50,3.10,3.10],fh:'DDWLD',fa:'DWDDL',flags:['Both sides drew 4 of last 6']},
+ {id:'sw',lg:'CH',t:'15:00',h:'Swansea',a:'Watford',p:[.41,.29,.30],o:[2.45,3.25,2.95],fh:'WLDWL',fa:'WWDLW',flags:['Watford: 2 key absences']},
+ {id:'bw',lg:'L1',t:'15:00',h:'Bolton',a:'Wigan',p:[.52,.26,.22],o:[1.80,3.60,4.40],fh:'WWWLD',fa:'LDWDL',flags:['Local derby']},
+ {id:'hb',lg:'L1',t:'15:00',h:'Huddersfield',a:'Barnsley',p:[.49,.27,.24],o:[2.10,3.40,3.50],op:[2.20,3.40,3.25],fh:'WDLWW',fa:'LLWDL',flags:[]},
+ {id:'ng',lg:'L2',t:'15:00',h:'Notts County',a:'Gillingham',p:[.51,.27,.22],o:[1.85,3.50,4.20],fh:'WWDWW',fa:'DLLWD',flags:['Gillingham: long away trip']},
+ {id:'sm',lg:'L2',t:'15:00',h:'Swindon',a:'MK Dons',p:[.37,.29,.34],o:[2.70,3.25,2.60],fh:'LWDDW',fa:'WDWLW',flags:[]},
+ {id:'wb',lg:'L2',t:'15:00',h:'Walsall',a:'Bromley',p:[.40,.30,.30],o:[2.40,3.20,3.00],fh:'DWLWD',fa:'WDDLW',flags:[]}
+];
+const ALERTS=[
+ ['Price move','Newcastle to win has shortened from 2.30 to 2.20 since Thursday.','2 hours ago'],
+ ['Referee appointed','M. Dorrington takes Newcastle v Man Utd: 4.6 yellow cards a game this season.','5 hours ago'],
+ ['Team news','Watford will be without two regular starters at Swansea.','Yesterday'],
+ ['Line-ups','Confirmed team sheets land about 75 minutes before kick-off. Props re-price then.','Every match']
+];
+// match centre data
+const FACT=[["Newcastle's home xG difference is +0.9 a game",6],["Man Utd played a cup tie on Tuesday",3],["Newcastle's first-choice centre-back is out",-3],["Man Utd's away results lag their xG and should improve",-2]];
+const CMP=[['Goals scored',2.1,1.2,1.8,1.4,1],['xG for',1.95,1.35,1.72,1.48,2],['xG against',1.05,1.62,1.21,1.39,2],['Shots',15.8,11.2,14.6,12.4,1],['Shots on target',5.6,3.9,5.1,4.3,1],['Corners won',6.8,4.6,6.1,5.2,1],['Corners conceded',3.9,5.9,4.4,5.3,1],['Fouls committed',10.9,12.1,11.3,11.6,1],['Fouls won',11.8,10.4,11.2,10.9,1],['Yellow cards',1.9,2.3,2.0,2.1,1]];
+const XGH=[.8,1.4,-.3,.6,1.1,-.7,.9,.2,1.6,.4],XGHO=['Fulham (H)','Brentford (A)','Everton (H)','Chelsea (A)','Bournemouth (H)','Arsenal (A)','Crystal Palace (H)','Aston Villa (A)','Brighton (H)','Liverpool (A)'];
+const XGA=[-.4,.7,-.9,.3,-.2,1.0,-.6,.1,-1.1,.5],XGAO=['Brentford (H)','Liverpool (A)','Arsenal (H)','Fulham (A)','Brighton (H)','Everton (A)','Chelsea (H)','Aston Villa (A)','Crystal Palace (H)','Bournemouth (A)'];
+const H2H=['Newcastle 2–0 (H)','Man Utd 1–0 (H)','1–1 (H)','Newcastle 3–1 (A)','Man Utd 2–1 (H)','0–0 (A)'];
+const NEWS=[['out','K. Adebayo','Newcastle CB, hamstring. Out about three weeks.'],['doubt','A. Ferris','Newcastle back-up striker, illness.'],['doubt','O. Reyes','Man Utd winger, knock. Start chance cut to 80%.'],['out','N. Brook','Man Utd CB, suspended after five yellows.'],['watch','C. Haddad','Man Utd midfielder on four yellows; one more means a ban.']];
+// builder data
+const MK={sot:'Shots on target',sh:'Shots',fc:'Fouls committed',fw:'Fouls won',tk:'Tackles',card:'To be booked'};
+const OPP={h:{sot:1.12,sh:1.08,fc:1.05,fw:1.1,tk:1,card:1.05},a:{sot:.88,sh:.9,fc:1.08,fw:.95,tk:1.12,card:1.12}};
+const REF={sot:1,sh:1,tk:1,fc:1.065,fw:1.065,card:1.09};
+const PL=[
+ ['L. Okafor','ST','h',.95,82,{sot:1.35,sh:3.4,fc:1.1,fw:1.6,tk:.4,card:.12}],
+ ['J. Price','RW','h',.9,78,{sot:.7,sh:2.3,fc:.9,fw:2.4,tk:1,card:.14}],
+ ['D. Mensah','LW','h',.85,74,{sot:.8,sh:2.6,fc:.7,fw:2.1,tk:.8,card:.1}],
+ ['M. Sandvik','CM','h',.97,88,{sot:.4,sh:1.5,fc:1.6,fw:1.3,tk:2.3,card:.24}],
+ ['S. Varga','DM','h',.92,86,{sot:.15,sh:.6,fc:2,fw:.9,tk:2.9,card:.31}],
+ ['R. Ellery','RB','h',.88,87,{sot:.1,sh:.5,fc:1.4,fw:.8,tk:2.2,card:.22}],
+ ['F. Duarte','ST','a',.9,80,{sot:1.1,sh:2.9,fc:1.3,fw:1.4,tk:.3,card:.15}],
+ ['K. Whitlock','AM','a',.93,84,{sot:.8,sh:2.7,fc:.8,fw:2,tk:1.1,card:.17}],
+ ['O. Reyes','RW','a',.8,72,{sot:.6,sh:2.2,fc:.6,fw:2.7,tk:.9,card:.11}],
+ ['C. Haddad','CM','a',.95,89,{sot:.3,sh:1.2,fc:1.9,fw:1.1,tk:2.6,card:.29}],
+ ['B. Nyland','LB','a',.9,88,{sot:.1,sh:.4,fc:1.7,fw:.7,tk:2.4,card:.27}],
+ ['E. Lindqvist','RB','a',.85,86,{sot:.1,sh:.4,fc:1.3,fw:.6,tk:2,card:.2}]
+];
+const TEAM={h:'Newcastle',a:'Man Utd'};
+const LC=10.6,LHC=6.35,LAC=4.25,LF=23.0*1.065,LCD=4.2*1.09;
+const TM=[
+ ['c85','Over 8.5 corners','corn',LC,8.5],['c95','Over 9.5 corners','corn',LC,9.5],['c105','Over 10.5 corners','corn',LC,10.5],['c115','Over 11.5 corners','corn',LC,11.5],
+ ['hc55','Newcastle over 5.5 corners','corn',LHC,5.5],['ac35','Man Utd over 3.5 corners','corn',LAC,3.5],
+ ['f225','Over 22.5 match fouls','fc',LF,22.5],['f245','Over 24.5 match fouls','fc',LF,24.5],
+ ['k35','Over 3.5 cards','fc',LCD,3.5],['k45','Over 4.5 cards','fc',LCD,4.5]
+];
+const REFS=[['Fouls a game',22.8,21.4],['Yellow cards a game',4.6,3.9],['Penalties a game',.31,.27]];
+const MUPS=[['J. Price','Newcastle RW','wins 2.4 fouls/90','B. Nyland','Man Utd LB','commits 1.7 fouls/90, 0.27 cards/90'],['K. Whitlock','Man Utd AM','wins 2.0 fouls/90','S. Varga','Newcastle DM','commits 2.0 fouls/90, 0.31 cards/90']];
+// tracker data: type, bets, staked, returned, avg CLV %
+const ROI=[['EFL match results, singles',84,840,893,2.4,'EFL singles'],['Premier League match results',22,220,207,.6,'PL match results'],['Doubles and trebles',40,400,416,1.1,'doubles and trebles'],['Accas of 4+ legs',61,305,189,-1.8,'accas of 4+ legs'],['Premier League bet builders',73,365,281,null,'PL bet builders']];
+const RECENT=[['Sat 19 Dec','Stoke to win','£10','2.40','Won £24.00','+4.1%'],['Sat 19 Dec','5-fold: Arsenal, Bolton, Norwich, Notts County, Bristol City','£5','18.40','Lost','+0.8%'],['Sat 19 Dec','Builder: Chelsea win, player 1+ shot on target, over 9.5 corners','£5','6.50','Lost','n/a'],['Sat 19 Dec','Double: Bolton and Huddersfield','£10','3.61','Won £36.10','+2.2%'],['Tue 15 Dec','Swansea to win','£10','2.60','Lost','+3.0%'],['Tue 15 Dec','Wigan v Barnsley draw','£10','3.30','Won £33.00','+1.5%']];
+
+// helpers
+const pct=x=>Math.round(x*100)+'%';
+const sg=e=>(e>=0?'+':'−')+Math.abs(e*100).toFixed(1)+'%';
+const chip=e=>`<span class="edge ${e>=.02?'v':'n'}">${sg(e)}</span>`;
+const FR=['1/5','2/9','1/4','2/7','3/10','1/3','4/11','2/5','4/9','1/2','8/15','4/7','8/13','4/6','8/11','4/5','5/6','10/11','1/1','11/10','6/5','5/4','11/8','6/4','13/8','7/4','15/8','2/1','9/4','5/2','11/4','3/1','10/3','7/2','4/1','9/2','5/1','11/2','6/1','13/2','7/1','15/2','8/1','17/2','9/1'];
+const FRV=FR.map(f=>{const[a,b]=f.split('/');return a/b+1});
+const odd=d=>{if(S.fmt==='dec')return d.toFixed(2);if(d>=10.5)return Math.round(d-1)+'/1';let b=0;FRV.forEach((v,i)=>{if(Math.abs(v-d)<Math.abs(FRV[b]-d))b=i});return FR[b]==='1/1'?'Evs':FR[b]};
+const hash=s=>{let h=2166136261;for(const c of s)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0};
+const rng=seed=>()=>{seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const pmf=(l,k)=>{let p=Math.exp(-l);for(let i=1;i<=k;i++)p*=l/i;return p};
+const over=(l,line)=>{const k=Math.floor(line)+1;let s=0;for(let i=0;i<k;i++)s+=pmf(l,i);return Math.max(0,1-s)};
+const pois=(l,r)=>{const L=Math.exp(-l);let k=0,p=1;do{k++;p*=r()}while(p>L);return k-1};
+const price=(p,key)=>{const r=rng(hash(key))();const q=Math.min(.95,p*(.87+r*.3)*1.07);return Math.min(51,Math.max(1.05,Math.round(100/q)/100))};
+const pick=(f,i)=>i===1?`Draw, ${f.h} v ${f.a}`:`${i?f.a:f.h} to win`;
+const fxById=id=>FX.find(f=>f.id===id);
+const margin=f=>f.o.reduce((s,o)=>s+1/o,0)-1;
+
+// state
+const S={fmt:'dec',lg:'all',sort:'ko',venue:1,mk:'sot',ln:.5,acca:[['av',0],['bq',0],['bw',0],['ng',0],['nmw',0]],bl:['res-0','pp-0-sot-0.5','mk-c95','pp-10-card-0.5'],stake:10,bp:null};
+try{Object.assign(S,JSON.parse(localStorage.getItem('mdl-state')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('mdl-state',JSON.stringify(S))}catch(e){}};
+
+// player model
+const lam=(pl,mk)=>{const em=pl[3]*pl[4]+(1-pl[3])*18;return pl[5][mk]*em/90*OPP[pl[2]][mk]*REF[mk]};
+const last10=(pi,mk)=>{const pl=PL[pi],r=rng(hash(pl[0]+mk));return Array.from({length:10},()=>{const v=pois(pl[5][mk]*pl[4]/90*(.6+.8*r()),r);return mk==='card'?Math.min(1,v):v})};
+const leg=key=>{
+ const [t,a,b,c]=key.split('-');
+ if(t==='res'){const f=FX[0],i=+a;return {key,label:pick(f,i),sub:'Match result',p:f.p[i],o:f.o[i]}}
+ if(t==='pp'){const pl=PL[+a];if(!pl||!MK[b])return null;const ln=+c,p=over(lam(pl,b),ln);return {key,label:b==='card'?`${pl[0]} to be booked`:`${pl[0]} ${Math.floor(ln)+1}+ ${MK[b].toLowerCase()}`,sub:`${TEAM[pl[2]]} ${pl[1]}`,p,o:price(p,key)}}
+ if(t==='mk'){const m=TM.find(x=>x[0]===a);if(!m)return null;const p=over(m[3],m[4]);return {key,label:m[1],sub:'Match stat',p,o:price(p,key)}}
+ return null;
+};
+
+// render: fixtures
+const form=s=>`<span class="form" aria-label="Last five: ${s}">${[...s].map(c=>`<i class="${c}">${c}</i>`).join('')}</span>`;
+const probW=(p,big)=>`<div class="pw${big?' big':''}" data-tip="Model: home ${pct(p[0])}, draw ${pct(p[1])}, away ${pct(p[2])}"><div class="pl">${p.map(x=>`<span style="flex:${x}">${pct(x)}</span>`).join('')}</div><div class="pb">${p.map((x,i)=>`<i class="${'hda'[i]}" style="flex:${x}"></i>`).join('')}</div></div>`;
+const mv=(f,i)=>{if(!f.op||f.op[i]===f.o[i])return '';const up=f.o[i]>f.op[i];return `<span class="mv" data-tip="Opened at ${odd(f.op[i])}, now ${odd(f.o[i])}">${up?'▲':'▼'}</span>`};
+const fxRow=f=>{
+ const e=f.o.map((o,i)=>f.p[i]*o-1),sel=S.acca.find(x=>x[0]===f.id);
+ return `<article class="fx"><div class="ko"><b class="num">${f.t}</b><span>${f.lg}</span></div>
+ <div>${[0,1].map(s=>`<div class="tm"><i class="dot ${s?'a':'h'}"></i><b>${s?f.a:f.h}</b>${form(s?f.fa:f.fh)}</div>`).join('')}
+ ${probW(f.p)}
+ <div class="fl"><span class="flag q">${Q[f.lg]}</span>${f.flags.map(x=>`<span class="flag">${x}</span>`).join('')}${f.id==='nm'?'<a class="lnk" href="#match">Full preview</a> <a class="lnk" href="#builder">Bet builder</a>':''}</div></div>
+ <div class="odds">${f.o.map((o,i)=>`<button class="ob${e[i]>=.02?' val':''}" data-fx="${f.id}" data-o="${i}" aria-pressed="${!!sel&&sel[1]===i}" aria-label="${pick(f,i)} at ${odd(o)}"><span class="k">${['Home','Draw','Away'][i]}${mv(f,i)}</span><span class="pr">${odd(o)}</span><span class="fv">fair ${odd(1/f.p[i])}</span>${chip(e[i])}</button>`).join('')}</div></article>`;
+};
+const rFix=()=>{
+ $('#lgs').innerHTML=[['all','All'],...Object.entries(LG)].map(([k,v])=>`<button class="chip" data-lg="${k}" aria-pressed="${S.lg===k}">${v}</button>`).join('');
+ $('#sort').value=S.sort;
+ const list=FX.filter(f=>S.lg==='all'||f.lg===S.lg);
+ let h='';
+ if(S.sort==='edge'){const be=f=>Math.max(...f.o.map((o,i)=>f.p[i]*o-1));h=[...list].sort((a,b)=>be(b)-be(a)).map(fxRow).join('')}
+ else for(const k of Object.keys(LG)){const l=list.filter(f=>f.lg===k).sort((a,b)=>a.t.localeCompare(b.t));if(l.length)h+=`<div class="lgh">${LG[k]}<span>${l.length} matches</span></div>`+l.map(fxRow).join('')}
+ $('#fxlist').innerHTML=h;
+ const all=FX.flatMap(f=>f.o.map((o,i)=>({f,i,o,e:f.p[i]*o-1}))).filter(x=>x.e>0).sort((a,b)=>b.e-a.e).slice(0,5);
+ $('#edges').innerHTML=all.map(x=>{const on=S.acca.some(a=>a[0]===x.f.id&&a[1]===x.i);return `<button class="row" data-fx="${x.f.id}" data-o="${x.i}" aria-pressed="${on}"><span class="grow"><b>${pick(x.f,x.i)}</b><small>${LG[x.f.lg]} · model ${pct(x.f.p[x.i])} · ${on?'in your acca':'tap to add to acca'}</small></span><span class="big">${odd(x.o)}</span>${chip(x.e)}</button>`}).join('');
+ $('#alerts').innerHTML=ALERTS.map(a=>`<div class="alert"><b>${a[0]}</b>${a[1]}<br><span>${a[2]}</span></div>`).join('');
+};
+
+// render: match centre
+const rMatch=()=>{
+ const f=FX[0];
+ $('#mprob').innerHTML=probW(f.p,1);
+ $('#mprice').innerHTML=f.o.map((o,i)=>`<div><span>${['Newcastle','Draw','Man Utd'][i]}</span><b>${odd(o)}</b><span>fair ${odd(1/f.p[i])}</span>${chip(f.p[i]*o-1)}</div>`).join('');
+ $('#factors').innerHTML=FACT.map(([t,v])=>`<div class="fac"><span>${t}</span><div class="fbar" aria-hidden="true"><i style="${v>0?'left:50%':'right:50%'};width:${Math.abs(v)/8*50}%;background:var(${v>0?'--pos':'--neg'})"></i></div><b>${v>0?'+':'−'}${Math.abs(v)}</b></div>`).join('')+`<div class="fac"><span><b style="text-align:left">Model win chance</b></span><span></span><b>48%</b></div>`;
+ const T={out:'Out',doubt:'Doubt',watch:'Ban risk'};
+ $('#news').innerHTML=`<ul class="abs">${NEWS.map(n=>`<li><span class="tag">${T[n[0]]}</span><span><b>${n[1]}</b> · ${n[2]}</span></li>`).join('')}</ul><p class="sm" style="margin-top:14px"><b>Table:</b> Newcastle are 2 points off 4th; Man Utd are 4 points off the European places. Both have something to play for.</p><p class="sm" style="margin:0"><b>Rest:</b> Newcastle 6 days, Man Utd 3 days (cup tie on Tuesday, 120 minutes).</p>`;
+ document.querySelectorAll('[data-venue]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.venue===S.venue));
+ $('#cmp').innerHTML=CMP.map(r=>{const h=S.venue?r[1]:r[3],a=S.venue?r[2]:r[4],m=Math.max(h,a);return `<div class="cr"><span class="hv">${h.toFixed(r[5])}</span><div class="hb"><i style="width:${h/m*100}%"></i></div><span class="cl">${r[0]}</span><div class="ab"><i style="width:${a/m*100}%"></i></div><span class="av">${a.toFixed(r[5])}</span></div>`}).join('');
+ const xg=(arr,opp,c)=>{const m=Math.max(...arr.map(Math.abs));const avg=arr.reduce((s,v)=>s+v,0)/arr.length;return `<div class="xg" role="img" aria-label="xG difference by match: ${arr.join(', ')}">${arr.map((v,i)=>`<div class="xc" data-tip="v ${opp[i]}: ${v>0?'+':''}${v.toFixed(1)} xG"><div class="up">${v>0?`<i class="${c}" style="height:${v/m*100}%"></i>`:''}</div><div class="dn">${v<0?`<i class="${c}" style="height:${-v/m*100}%"></i>`:''}</div></div>`).join('')}</div><div class="axl"><span>Oldest</span><span>Average ${avg>0?'+':''}${avg.toFixed(2)} a game</span><span>Latest</span></div>`};
+ $('#xgh').innerHTML=xg(XGH,XGHO,'h');$('#xga').innerHTML=xg(XGA,XGAO,'a');
+ $('#h2h').innerHTML=H2H.map(x=>`<span>${x}</span>`).join('');
+};
+
+// render: builder
+const legBtn=(key,o,e,on)=>`<button class="ob sm${e>=.02?' val':''}" data-leg="${key}" aria-pressed="${on}" aria-label="${on?'Remove from':'Add to'} builder at ${odd(o)}"><span class="pr">${odd(o)}</span>${chip(e)}</button>`;
+const rBuilder=()=>{
+ $('#mks').innerHTML=Object.entries(MK).map(([k,v])=>`<button class="chip" data-mk="${k}" aria-pressed="${S.mk===k}">${v}</button>`).join('');
+ const ln=S.mk==='card'?.5:S.ln;
+ $('#lns').innerHTML=S.mk==='card'?'<span class="sm mut">One line: booked or not.</span>':[.5,1.5,2.5].map(l=>`<button class="chip" data-ln="${l}" aria-pressed="${S.ln===l}">${Math.floor(l)+1}+ (over ${l})</button>`).join('');
+ const k=Math.floor(ln)+1;
+ const rows=PL.map((pl,pi)=>{const key=`pp-${pi}-${S.mk}-${ln}`,lg=leg(key),v=last10(pi,S.mk),e=lg.p*lg.o-1;return {pl,pi,key,lg,v,e}}).sort((a,b)=>b.e-a.e);
+ $('#props').innerHTML=rows.map(({pl,key,lg,v,e})=>{const h5=v.slice(5).filter(x=>x>=k).length,h10=v.filter(x=>x>=k).length,op=OPP[pl[2]][S.mk];
+  return `<div class="pp"><div><div class="who"><b>${pl[0]}</b> <span class="dot ${pl[2]}" style="display:inline-block"></span><div>${pl[1]}, ${TEAM[pl[2]]} · starts ${pct(pl[3])} · ${pl[4]} min avg</div></div>
+  <div class="dat"><div class="strip" aria-label="Last 10 games: ${v.join(', ')}">${v.map(x=>`<i class="${x>=k?'y':''}">${x}</i>`).join('')}</div>
+  <dl class="st"><div><dt>Per 90</dt><dd>${pl[5][S.mk].toFixed(2)}</dd></div><div><dt>Last 5</dt><dd>${h5}/5</dd></div><div data-tip="How much this opponent gives up to the position, against league average${REF[S.mk]>1?', with the referee factor':''}"><dt>Opp</dt><dd>${op>=1?'+':'−'}${Math.abs(Math.round((op-1)*100))}%</dd></div><div><dt>Model</dt><dd>${pct(lg.p)}</dd></div></dl></div></div>
+  ${legBtn(key,lg.o,e,S.bl.includes(key))}</div>`}).join('');
+ const tmRows=g=>TM.filter(m=>m[2]===g).map(m=>{const key='mk-'+m[0],lg=leg(key),e=lg.p*lg.o-1;return `<div class="mk"><span>${m[1]}</span><b>${pct(lg.p)}</b>${legBtn(key,lg.o,e,S.bl.includes(key))}</div>`}).join('');
+ $('#ecn').textContent=LC.toFixed(1);$('#efl').textContent=LF.toFixed(1);$('#ecd').textContent=LCD.toFixed(1);
+ $('#corn').innerHTML=tmRows('corn');$('#fc').innerHTML=tmRows('fc');
+ $('#ref').innerHTML=REFS.map(([n,r,l])=>{const m=Math.max(r,l);const d=r<1?2:1;return `<div class="rf"><span>${n}</span><div class="rb"><span>Referee</span><i style="width:${r/m*100}%"></i><b>${r.toFixed(d)}</b></div><div class="rb"><span>League</span><i class="lg" style="width:${l/m*100}%"></i><b>${l.toFixed(d)}</b></div></div>`}).join('')+'<p class="sm mut" style="margin:8px 0 0">Fouls models use ×1.07 for this referee; card models ×1.09.</p>';
+ $('#mups').innerHTML=MUPS.map(m=>`<div class="mu"><div><b>${m[0]}</b><span>${m[1]} · ${m[2]}</span></div><span class="v">v</span><div class="r"><b>${m[3]}</b><span>${m[4]} · ${m[5]}</span></div></div>`).join('');
+ // slip
+ const L=S.bl.map(leg).filter(Boolean);
+ let h=`<h3>Your builder <span class="sm mut">${L.length} legs</span></h3>`;
+ if(!L.length)h+='<p class="empty">Tap any price on this screen to add a leg.</p>';
+ else{
+  const p=L.reduce((s,l)=>s*l.p,1),fair=1/p,bp=S.bp||Math.max(1.5,Math.round(fair*.85*10)/10),e=p*bp-1;
+  h+=L.map(l=>`<div class="leg"><span class="grow">${l.label}<small>${l.sub} · model ${pct(l.p)}</small></span><button class="x" data-rm="${l.key}" aria-label="Remove ${l.label}">×</button></div>`).join('');
+  h+=`<div class="tot"><div><span>Model chance</span><b>${(p*100).toFixed(1)}%</b></div><div><span>Fair price</span><b>${odd(fair)}</b></div></div>
+  <label class="inl" for="bp" style="margin-bottom:10px">Builder price offered (decimal)<input id="bp" type="number" step="0.1" min="1.01" inputmode="decimal" value="${bp}" style="width:6em"></label>
+  <div class="verdict${e>=.02?' good':''}"><b>${e>=.02?'Looks like value':'No edge at this price'}: ${sg(e)}</b><br>${e>=.02?'The price beats the model by a clear margin.':`You need ${odd(fair*1.02)} or better for a 2% edge.`}</div>
+  <p class="sm mut" style="margin:12px 0 0">Legs from one match move together: a Newcastle win and Newcastle shots tend to land together, so treating them as independent flatters the fair price. The full app would simulate the match 10,000 times to price the combination properly.</p>`;
+ }
+ $('#bslip').innerHTML=h;
+};
+
+// render: acca
+const rAcca=()=>{
+ const L=S.acca.map(([id,i])=>{const f=fxById(id);return f&&{id,i,f,p:f.p[i],o:f.o[i],e:f.p[i]*f.o[i]-1}}).filter(Boolean);
+ if(!L.length){$('#alegs').innerHTML='<p class="empty">No legs yet. Tap prices on the Fixtures screen to build an acca.</p>';$('#lad').innerHTML='';$('#asum').innerHTML='<h3>Summary</h3><p class="empty">Add at least two legs.</p>';return}
+ const weak=L.length>1?L.reduce((a,b)=>b.e<a.e?b:a):null;
+ $('#alegs').innerHTML=L.map(l=>`<div class="leg"><span class="dot ${l.i===2?'a':l.i===1?'':'h'}" style="${l.i===1?'background:var(--draw)':''}"></span><span class="grow"><b>${pick(l.f,l.i)}</b>${l===weak?' <span class="wk">Weakest leg</span>':''}<small>${LG[l.f.lg]} · ${l.f.h} v ${l.f.a} · model ${pct(l.p)}</small></span><span class="big">${odd(l.o)}</span>${chip(l.e)}<button class="x" data-arm="${l.id}" aria-label="Remove ${pick(l.f,l.i)}">×</button></div>`).join('');
+ let cp=1,co=1;
+ $('#lad').innerHTML=L.map((l,n)=>{cp*=l.p;co*=l.o;return `<div class="ld"><span>${n?'+ ':''}${l.i===1?'Draw':(l.i?l.f.a:l.f.h)}</span><div class="tr"><i style="width:${cp*100}%"></i></div><b>${(cp*100).toFixed(cp<.1?1:0)}%</b></div>`}).join('');
+ const p=cp,o=co,ev=p*o-1,st=Math.max(0,+S.stake||0);
+ const mg=L.reduce((s,l)=>s*(1+margin(l.f)),1)-1;
+ let drop='';
+ if(weak){const p2=p/weak.p,o2=o/weak.o;drop=`<p class="sm" style="margin:10px 0 0">Dropping <b>${pick(weak.f,weak.i)}</b> takes expected value from ${sg(ev)} to ${sg(p2*o2-1)}.</p>`}
+ const cand=FX.flatMap(f=>f.o.map((oo,i)=>({f,i,e:f.p[i]*oo-1}))).filter(x=>x.i!==1&&x.f.p[x.i]>=.4&&x.e>0&&!S.acca.some(a=>a[0]===x.f.id)).sort((a,b)=>b.e-a.e)[0];
+ $('#asum').innerHTML=`<h3>Summary</h3>
+ <div class="tot"><div><span>Combined odds</span><b>${odd(o)}</b></div><div><span>Model chance</span><b>${(p*100).toFixed(1)}%</b></div><div><span>Bookies imply</span><b>${(100/o).toFixed(1)}%</b></div><div><span>Expected value</span><b>${sg(ev)}</b></div></div>
+ <label class="inl" for="stake" style="margin-bottom:10px">Stake £<input id="stake" type="number" min="0" step="1" inputmode="decimal" value="${st}" style="width:6em"></label>
+ <div class="verdict${ev>=.02?' good':''}"><b>Returns £${(st*o).toFixed(2)} if it lands</b><br>Over many bets like this, expect to get back about £${(st*(1+ev)).toFixed(2)} for every £${st.toFixed(0)} staked.</div>
+ ${drop}
+ <p class="sm" style="margin:10px 0 0">Bookmaker margin compounds: about ${(L.reduce((s,l)=>s+margin(l.f),0)/L.length*100).toFixed(1)}% a leg becomes ${(mg*100).toFixed(0)}% across ${L.length} legs.</p>
+ ${cand?`<p class="sm" style="margin:10px 0 0">Best leg not in your acca: <b>${pick(cand.f,cand.i)}</b> at ${odd(cand.f.o[cand.i])} (${sg(cand.e)}).</p>`:''}
+ <p class="sm mut" style="margin:10px 0 0">Legs from different matches are treated as independent.</p>`;
+};
+
+// render: tracker
+const rBets=()=>{
+ const st=ROI.reduce((s,r)=>s+r[2],0),rt=ROI.reduce((s,r)=>s+r[3],0),n=ROI.reduce((s,r)=>s+r[1],0);
+ const clv=ROI.filter(r=>r[4]!=null),ac=clv.reduce((s,r)=>s+r[4]*r[1],0)/clv.reduce((s,r)=>s+r[1],0);
+ $('#kpis').innerHTML=`<div class="kpi"><span>Staked</span><b>£${st.toLocaleString('en-GB')}</b><small>${n} bets</small></div>
+ <div class="kpi"><span>Profit</span><b>${rt-st<0?'−':'+'}£${Math.abs(rt-st)}</b><small>Returned £${rt.toLocaleString('en-GB')}</small></div>
+ <div class="kpi"><span>Return on stake</span><b>${sg((rt-st)/st)}</b><small>Profit as a share of stakes</small></div>
+ <div class="kpi"><span>December budget</span><b>£96 of £150</b><div class="bud"><i style="width:64%"></i></div></div>`;
+ const m=Math.max(...ROI.map(r=>Math.abs((r[3]-r[2])/r[2])));
+ $('#roi').innerHTML=ROI.map(r=>{const v=(r[3]-r[2])/r[2],w=Math.abs(v)/m*100;return `<div class="roi" data-tip="${r[1]} bets, £${r[2]} staked, £${r[3]} returned${r[4]!=null?', average CLV '+(r[4]>0?'+':'')+r[4]+'%':''}"><span class="nm">${r[0]}<small>${r[1]} bets · £${r[2]} staked</small></span><div class="n">${v<0?`<i style="width:${w}%"></i>`:''}</div><div class="p">${v>0?`<i style="width:${w}%"></i>`:''}</div><b>${sg(v)}</b></div>`}).join('');
+ const bad=ROI.filter(r=>r[3]<r[2]&&(r[3]-r[2])/r[2]<-.1),loss=bad.reduce((s,r)=>s+r[2]-r[3],0),good=ROI.filter(r=>r[3]>=r[2]);
+ const cap=x=>x[0].toUpperCase()+x.slice(1);
+ $('#ins').innerHTML=`<b>${cap(good.map(r=>r[5]).join(' and '))} are in profit.</b> ${cap(bad.map(r=>r[5]).join(' and '))} have cost £${loss} between them, more than your total loss of £${st-rt}.`;
+ $('#recent tbody').innerHTML=RECENT.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td class="r">${r[2]}</td><td class="r">${S.fmt==='dec'?r[3]:odd(+r[3])}</td><td>${r[4]}</td><td class="r">${r[5]}</td></tr>`).join('');
+};
+
+// view switching
+const VIEWS=['fixtures','match','builder','acca','bets'];
+const show=()=>{const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'fixtures';VIEWS.forEach(x=>{$('#v-'+x).hidden=x!==v});document.querySelectorAll('.tabs a').forEach(a=>a.dataset.v===v?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'))};
+const render=()=>{document.querySelectorAll('[data-fmt]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.fmt===S.fmt));rFix();rMatch();rBuilder();rAcca();rBets();save()};
+
+// events
+document.addEventListener('click',e=>{
+ const t=e.target.closest('button');if(!t)return;
+ const d=t.dataset;
+ if(d.fmt){S.fmt=d.fmt}
+ else if(d.lg){S.lg=d.lg}
+ else if(d.fx){const i=+d.o,ix=S.acca.findIndex(a=>a[0]===d.fx);if(ix>-1&&S.acca[ix][1]===i)S.acca.splice(ix,1);else if(ix>-1)S.acca[ix]=[d.fx,i];else S.acca.push([d.fx,i])}
+ else if(d.venue){S.venue=+d.venue}
+ else if(d.mk){S.mk=d.mk}
+ else if(d.ln){S.ln=+d.ln}
+ else if(d.leg){const ix=S.bl.indexOf(d.leg);if(ix>-1)S.bl.splice(ix,1);else S.bl.push(d.leg);S.bp=null}
+ else if(d.rm){S.bl=S.bl.filter(k=>k!==d.rm);S.bp=null}
+ else if(d.arm){S.acca=S.acca.filter(a=>a[0]!==d.arm)}
+ else return;
+ render();
+});
+document.addEventListener('change',e=>{
+ if(e.target.id==='sort'){S.sort=e.target.value;render()}
+ if(e.target.id==='stake'){S.stake=+e.target.value||0;render()}
+ if(e.target.id==='bp'){const v=+e.target.value;S.bp=v>1?v:null;render()}
+});
+const tip=$('#tip');
+document.addEventListener('pointerover',e=>{const t=e.target.closest('[data-tip]');if(t){tip.textContent=t.dataset.tip;tip.style.display='block'}else tip.style.display='none'});
+document.addEventListener('pointermove',e=>{if(tip.style.display==='block'){const x=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-8);tip.style.left=x+'px';tip.style.top=(e.clientY+16)+'px'}});
+addEventListener('hashchange',()=>{show();scrollTo(0,0)});
+addEventListener('claude:export',e=>e.detail.setRows('#fxlist',FX.map(f=>({League:LG[f.lg],'Kick-off':f.t,Match:`${f.h} v ${f.a}`,'Model home/draw/away':f.p.map(pct).join(' / '),'Best odds home/draw/away':f.o.map(o=>o.toFixed(2)).join(' / '),Notes:f.flags.join('; ')}))));
+const start=d=>{if(d&&typeof d==='object')Object.assign(S,d);window.claude?.hot?.snapshot?.(()=>S);show();render()};
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??null);
+}
+</script>
+</body>
+</html>

@@ -1,6 +1,5 @@
-cache/
-site/data.json
+data/raw/
 __pycache__/
-.venv/
-.DS_Store
-history/
+.pytest_cache/
+*.part
+*.tmp
