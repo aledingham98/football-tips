@@ -148,6 +148,11 @@ th{text-align:left;font-size:13px;color:var(--mut);font-weight:600;padding:6px 8
 td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
 td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
 tr.hl td{background:var(--soft)}
+.l10{display:flex;gap:3px;flex-wrap:wrap;align-items:center}
+.l10 i{font-style:normal;min-width:22px;height:22px;padding:0 3px;border-radius:5px;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--soft);color:var(--mut)}
+.l10 i.on{background:var(--ink);color:var(--bg)}
+.l10 b{font-size:13px;margin-left:4px;white-space:nowrap}
+.rl{display:inline-block;font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:5px;padding:0 5px}
 .pos{color:var(--pos);font-weight:700}.negv{color:var(--neg);font-weight:700}
 #tip{position:fixed;z-index:9;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:5px 8px;border-radius:6px;max-width:260px;display:none}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
@@ -165,6 +170,7 @@ tr.hl td{background:var(--soft)}
     </div>
     <nav class="tabs scroll" aria-label="Screens">
       <a href="#fixtures" data-v="fixtures">Fixtures</a>
+      <a href="#players" data-v="players">Players</a>
       <a href="#acca" data-v="acca">Acca checker</a>
       <a href="#model" data-v="model">Model check</a>
       <a href="#tables" data-v="tables">Tables and ratings</a>
@@ -192,6 +198,17 @@ tr.hl td{background:var(--soft)}
       <div class="card"><h3>Read this first</h3><div id="caveats" class="sm"></div></div>
     </aside>
   </div>
+</section>
+
+<section id="v-players" hidden>
+  <div class="head"><div><h2>Players</h2><p>Premier League players this season: how often each one commits fouls, is fouled, gets booked and shoots.</p></div></div>
+  <div class="tools">
+    <label class="inl" for="pteam">Team<select id="pteam"></select></label>
+    <label class="inl" for="pstat">Show<select id="pstat"><option value="5">Fouls committed</option><option value="6">Fouled</option><option value="7">Booked</option><option value="8">Shots</option><option value="9">Shots on target</option></select></label>
+    <label class="inl" for="psort">Sort<select id="psort"><option value="pos">By position</option><option value="stat">By what's shown</option></select></label>
+  </div>
+  <div class="card"><div class="scroll"><table class="stack" id="ptable"><thead><tr><th>Player</th><th class="r">Starts</th><th class="r">Fouls /90</th><th class="r">Fouled /90</th><th class="r">Booked</th><th class="r">Shots /90</th><th class="r">On target /90</th><th>Last 10 starts, oldest first</th></tr></thead><tbody></tbody></table></div>
+  <p class="sm mut" style="margin:10px 0 0" id="psrc"></p></div>
 </section>
 
 <section id="v-acca" hidden>
@@ -236,10 +253,10 @@ const odd=d=>{if(!(d>1))return '–';if(S.fmt==='dec')return d.toFixed(2);if(d>=
 const day=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})};
 const pick=(f,i)=>i===1?`Draw, ${f.home} v ${f.away}`:`${i?f.away:f.home} to win`;
 
-const S={fmt:'dec',lg:'all',sort:'ko',view:'blend',book:'max',open:'',acca:[],stake:10,tlg:'E0'};
+const S={fmt:'dec',lg:'all',sort:'ko',view:'blend',book:'max',open:'',acca:[],stake:10,tlg:'E0',pteam:'',pstat:5,psort:'pos'};
 try{Object.assign(S,JSON.parse(localStorage.getItem('mdl-app')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('mdl-app',JSON.stringify(S))}catch(e){}};
-let D=null,R=null,FX=[];
+let D=null,R=null,P=null,FX=[];
 
 const key=f=>`${f.date}|${f.home}|${f.away}`;
 const alpha=()=>S.view==='model'?1:(D?.alpha??1);
@@ -352,12 +369,31 @@ const rTables=()=>{
   $('#table tbody').innerHTML=(D.tables?.[S.tlg]||[]).map(r=>{const q=rat[r.team];return `<tr><td class="r">${r.pos}</td><td>${esc(r.team)}</td><td class="r">${r.p}</td><td class="r">${r.w}</td><td class="r">${r.d}</td><td class="r">${r.l}</td><td class="r">${r.gd>0?'+':''}${r.gd}</td><td class="r"><b>${r.pts}</b></td><td class="r">${q?q.att.toFixed(2):'–'}</td><td class="r">${q?q.def.toFixed(2):'–'}</td></tr>`}).join('')||'<tr><td colspan="10">No table yet.</td></tr>';
 };
 
-const VIEWS=['fixtures','acca','model','tables'];
+const PSTAT={5:'fouls',6:'fouled',7:'booked',8:'shots',9:'sot'};
+const NEWS={i:'Injured',s:'Suspended',d:'Doubtful',u:'Unavailable',n:'Not available'};
+const p90=(p,k)=>p.mn>=90?p.t[k]/p.mn*90:null;
+const rate=(p,i)=>i===7?(p.ap?p.bk/p.ap:null):p90(p,PSTAT[i]);
+const rPlayers=()=>{
+  if(!P||!P.teams){$('#ptable tbody').innerHTML='<tr><td colspan="8" class="empty">No player data yet. It arrives with the next daily update.</td></tr>';$('#psrc').textContent='';return}
+  const teams=Object.keys(P.teams);if(!teams.includes(S.pteam))S.pteam=teams[0];
+  $('#pteam').innerHTML=teams.map(t=>`<option${t===S.pteam?' selected':''}>${esc(t)}</option>`).join('');
+  $('#pstat').value=String(S.pstat);$('#psort').value=S.psort;
+  const i=+S.pstat,f=x=>x==null?'–':x.toFixed(1);
+  let ps=[...P.teams[S.pteam]];if(S.psort==='stat')ps.sort((a,b)=>(rate(b,i)??-1)-(rate(a,i)??-1));
+  $('#ptable tbody').innerHTML=ps.map(p=>{const l=p.l10,hit=l.filter(g=>g[i]>=1).length;
+    const nw=p.news?` <span class="flag warn">${esc(NEWS[p.news.st]||'News')}${p.news.c!=null&&p.news.st==='d'?' '+p.news.c+'%':''}</span>`:'';
+    return `<tr><td><b>${esc(p.n)}</b> ${p.r?`<span class="rl">${esc(p.r)}</span>`:''}${nw}${p.news?.t?`<small class="mut" style="display:block">${esc(p.news.t)}</small>`:''}</td>
+    <td class="r">${p.st} <small class="mut">of ${p.ap}</small></td><td class="r">${f(p90(p,'fouls'))}</td><td class="r">${f(p90(p,'fouled'))}</td>
+    <td class="r">${p.bk} <small class="mut">in ${p.ap}</small></td><td class="r">${f(p90(p,'shots'))}</td><td class="r">${f(p90(p,'sot'))}</td>
+    <td>${l.length?`<span class="l10">${l.map(g=>`<i class="${g[i]>=1?'on':''}" data-tip="${esc(g[0])} ${g[2]?'v':'at'} ${esc(g[1])}${g[3]?', '+esc(g[3]):''}, ${g[4]} min">${i===7?(g[7]?'●':''):g[i]}</i>`).join('')}<b>${hit} of ${l.length}</b></span>`:'<span class="mut">No starts</span>'}</td></tr>`}).join('');
+  $('#psrc').textContent=`ESPN match data, ${P.matches} matches to ${day(P.data_to)}. Per 90 uses minutes played. Booked counts games with a yellow or red card. Positions are where he has started most. Injury news is from Fantasy Premier League.`;
+};
+const VIEWS=['fixtures','players','acca','model','tables'];
 const show=()=>{const v=VIEWS.includes(location.hash.slice(1))?location.hash.slice(1):'fixtures';VIEWS.forEach(x=>{$('#v-'+x).hidden=x!==v});document.querySelectorAll('.tabs a').forEach(a=>a.dataset.v===v?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'))};
 const render=()=>{document.querySelectorAll('[data-fmt]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.fmt===S.fmt));if(!D)return;
   const a0=D.alpha??1;
   $('#opt-blend').textContent=a0<=0?'Bookmaker consensus (tested best)':a0<1?`${Math.round(a0*100)}% model, ${Math.round((1-a0)*100)}% market (tested best)`:'Model (tested best)';
-  $('#status').textContent=`${FX.length} upcoming ${FX.length===1?'match':'matches'} from football-data.co.uk, results to ${day(D.data_to)}. `+(alpha()<=0?"Chances are the bookmakers' consensus, because in testing the model added nothing to it. An edge means a price well above that consensus.":alpha()<1?`Chances blend ${Math.round(alpha()*100)}% model with ${Math.round((1-alpha())*100)}% bookmaker prices, the mix that tested best.`:'Chances are the model alone.');rFix();rAcca();rModel();rTables();save()};
+  $('#status').textContent=`${FX.length} upcoming ${FX.length===1?'match':'matches'} from football-data.co.uk, results to ${day(D.data_to)}. `+(alpha()<=0?"Chances are the bookmakers' consensus, because in testing the model added nothing to it. An edge means a price well above that consensus.":alpha()<1?`Chances blend ${Math.round(alpha()*100)}% model with ${Math.round((1-alpha())*100)}% bookmaker prices, the mix that tested best.`:'Chances are the model alone.');rFix();rPlayers();rAcca();rModel();rTables();save()};
 
 document.addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t)return;const d=t.dataset;
@@ -372,7 +408,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('change',e=>{
   const id=e.target.id;
-  if(id==='sort')S.sort=e.target.value;else if(id==='view')S.view=e.target.value;else if(id==='book')S.book=e.target.value;else if(id==='stake')S.stake=+e.target.value||0;else return;
+  if(id==='sort')S.sort=e.target.value;else if(id==='view')S.view=e.target.value;else if(id==='book')S.book=e.target.value;else if(id==='stake')S.stake=+e.target.value||0;else if(id==='pteam')S.pteam=e.target.value;else if(id==='pstat')S.pstat=+e.target.value;else if(id==='psort')S.psort=e.target.value;else return;
   render();
 });
 const tip=$('#tip');
@@ -388,6 +424,7 @@ const load=async()=>{
     if(!r.ok)throw new Error('predictions.json: '+r.status);
     D=await r.json();FX=D.fixtures||[];
     try{const q=await fetch('data/report.json',{cache:'no-cache'});R=q.ok?await q.json():null}catch(e){R=null}
+    try{const q=await fetch('data/players.json',{cache:'no-cache'});P=q.ok?await q.json():null}catch(e){P=null}
     $('#when').textContent=`${D.season} season · results to ${day(D.data_to)}`;
     render();
   }catch(err){$('#status').textContent='Could not load the predictions ('+err.message+'). Run python -m matchday update, then serve the web folder.'}

@@ -3,7 +3,8 @@
   download   fetch the season files and fixtures from football-data.co.uk
   backtest   tune the model, test it on past seasons, write web/data/report.json
   predict    fit on all results so far, write web/data/predictions.json
-  update     download, then predict (the daily job)
+  players    fetch Premier League player stats from ESPN, write web/data/players.json
+  update     download, players, then predict (the daily job)
   all        download, backtest, predict
 """
 from __future__ import annotations
@@ -12,12 +13,14 @@ import argparse
 import datetime as dt
 import json
 import sys
+import traceback
 from dataclasses import asdict
 from pathlib import Path
 
 import pandas as pd
 
 from . import backtest as bt
+from . import players as pl
 from .data import download, load_fixtures, load_results, season_start
 from .model import Params, fit_goals, fit_stats
 from .predict import build
@@ -100,17 +103,39 @@ def cmd_predict(args) -> None:
     log(f"wrote {len(data['fixtures'])} fixtures to {args.out / 'predictions.json'} (results to {data['data_to']})")
 
 
+def cmd_players(args) -> None:
+    """Player stats are extra: if anything here fails, the rest of the update carries on."""
+    try:
+        today = dt.date.today()
+        season = season_start(today)
+        pl.download(args.raw, season, today, log=log)
+        pl.download_news(args.raw, log=log)
+        rows = pl.load_rows(args.raw, load_results(args.raw), log=log)
+        cur = rows[rows["season"] == season]
+        if cur.empty:
+            log("ESPN: no player data for this season")
+            return
+        latest = cur.drop_duplicates("pid", keep="last").set_index("pid")[["name", "team"]]
+        data = pl.players_json(rows, season, pl.news_for(args.raw, latest, log=log))
+        write_json(args.out / "players.json", data)
+        log(f"wrote {sum(map(len, data['teams'].values()))} players in {len(data['teams'])} teams "
+            f"from {data['matches']} matches; positions seen: {data['positions_seen']}")
+    except Exception:
+        traceback.print_exc()
+        log("player stats failed; the rest of the update carries on")
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="python -m matchday", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["download", "backtest", "predict", "update", "all"])
+    ap.add_argument("command", choices=["download", "backtest", "predict", "players", "update", "all"])
     ap.add_argument("--raw", type=Path, default=RAW, help="folder for downloaded CSVs")
     ap.add_argument("--out", type=Path, default=OUT, help="folder for the JSON the web app reads")
     ap.add_argument("--seasons", type=int, default=5, help="past seasons to download besides this one")
     ap.add_argument("--max-age", type=float, default=6, help="re-download this and last season when older than this many hours")
     args = ap.parse_args(argv)
-    steps = {"download": [cmd_download], "backtest": [cmd_backtest], "predict": [cmd_predict],
-             "update": [cmd_download, cmd_predict], "all": [cmd_download, cmd_backtest, cmd_predict]}
+    steps = {"download": [cmd_download], "backtest": [cmd_backtest], "predict": [cmd_predict], "players": [cmd_players],
+             "update": [cmd_download, cmd_players, cmd_predict], "all": [cmd_download, cmd_players, cmd_backtest, cmd_predict]}
     for step in steps[args.command]:
         step(args)
 
