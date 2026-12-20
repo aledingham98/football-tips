@@ -123,10 +123,9 @@ def download(raw_dir: Path, first_season: int, today: dt.date | None = None, log
             dest = base / "scoreboard" / f"{first:%Y%m}.json"
             url = f"{ESPN_API}/{SLUG}/scoreboard?dates={first:%Y%m%d}-{last:%Y%m%d}&limit=500"
             try:
-                data = json.loads(dest.read_text()) if dest.exists() and final else _get_json(url, dest)
-            except Exception as exc:
-                log(f"ESPN: could not list {first:%b %Y}: {exc}")
-                continue
+                data = json.loads(dest.read_text()) if dest.exists() and final else _get_json(url, dest, tries=1)
+            except Exception:
+                data = {}  # ESPN may not take a date range: ask day by day instead
             found = [i for i in map(_event_info, data.get("events") or []) if i and first <= _day(i) <= last]
             if not found and first.month not in (6, 7) and first <= today:
                 found = _by_day(base, first, min(last, today + dt.timedelta(days=14)), today, log)
@@ -386,8 +385,8 @@ def load_rows(raw_dir: Path, results: pd.DataFrame | None = None, log=print) -> 
         unmapped = sorted(set(df["team_espn"]) - set(mapping))
         if unmapped:
             log(f"ESPN: no football-data name found for {', '.join(unmapped)}")
-    df["team"] = df["team_espn"].map(mapping).fillna(df["team_espn"])
-    df["opp"] = df["opp_espn"].map(mapping).fillna(df["opp_espn"])
+    df["team"] = df["team_espn"].map(lambda t: mapping.get(t, t))
+    df["opp"] = df["opp_espn"].map(lambda t: mapping.get(t, t))
     tot = df.groupby(["event", "team"])[["shots", "sot", "fouls", "cards", "goals"]].sum()
     tot.columns = ["t_" + c for c in tot.columns]
     tot = tot.reset_index()
