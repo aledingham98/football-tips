@@ -242,7 +242,7 @@ def _role(pos: dict | None) -> str:
     if "defensive mid" in n:
         return "DM"
     if "attacking mid" in n:
-        return "AM"
+        return "RW" if "right" in n else "LW" if "left" in n else "AM"
     if "mid" in n:
         return side + "W" if side else "CM"
     if "wing" in n:
